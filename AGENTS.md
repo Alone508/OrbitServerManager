@@ -1,6 +1,6 @@
 # Orbit Server Manager 开发指南
 
-适用于整个仓库。开始任务前阅读 [DESIGN.md](DESIGN.md) 的相关章节。默认使用简体中文沟通和撰写项目文档，代码标识符使用英文。当前仓库处于设计阶段，尚无解决方案、可执行程序或测试入口。仅处理文档任务时不要顺带生成项目或安装依赖。
+适用于整个仓库。开始任务前阅读 [DESIGN.md](DESIGN.md) 的相关章节。默认使用简体中文沟通和撰写项目文档，代码标识符使用英文。当前为 v0.1 本机模拟原型，尚未接入真实游戏服或远程管理。仅处理文档任务时不要顺带生成项目或安装依赖。
 
 ## 产品与模块命名
 
@@ -42,11 +42,23 @@ Windows 优先的 Minecraft 多实例启动器，统一管理本地与远程节�
 - 规范化并验证目标路径，处理符号链接、目录联接、压缩包越界和外部数据目录。升级、切换模式和恢复前先备份并校验。保留用户已有修改。
 - 测试使用临时目录、模拟进程和脱敏样本。不要对用户真实世界、在线服务器或现有 Python 环境执行破坏性测试。
 
+## 独立 SDK 环境
+
+本机系统 SDK 为 .NET 9，开发使用独立安装的 .NET 10。在 PowerShell 会话内设置以下变量，不修改全局 PATH。其他机器已有 .NET 10 时可跳过。
+
+```powershell
+$env:DOTNET_ROOT = 'D:\Codex\OrbitDev\dotnet'
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+$env:DOTNET_CLI_HOME = 'D:\Codex\OrbitDev\home'
+$env:NUGET_PACKAGES = 'D:\Codex\OrbitDev\packages'
+$env:NUGET_HTTP_CACHE_PATH = 'D:\Codex\OrbitDev\http'
+```
+
 ## 变更与验证
 
 - 所有 Git 提交说明（包括标题和正文）统一使用英文。
 - 保持改动聚焦。行为、依赖边界、配置结构或兼容范围改变时同步更新设计和相关测试。新增框架或改变技术基线时记录理由。
 - 仅文档变更检查 UTF-8、相对链接、Markdown 表格与代码围栏、术语及流程一致性。
-- 创建解决方案后，在实际解决方案所在目录执行 `dotnet restore`、`dotnet build --no-restore` 和 `dotnet test --no-build`。首次建立工程时在此补充准确路径及平台测试命令。
+- 在仓库根目录执行 `dotnet restore Orbit.slnx`、`dotnet build Orbit.slnx --no-restore`、`dotnet test Orbit.slnx --no-build`。测试项目为 `tests/Orbit.Tests`。Windows 本地发布验证使用 `powershell.exe -File .\eng\Start-Orbit.ps1 -BuildOnly`。
 - 生命周期改动至少覆盖直启、MCDR 两层启停、重连、重复请求与异常退出。路径改动覆盖 Windows / Linux、中文、空格及非默认目录。完整验收矩阵见设计第 7 节。
 - 交付时报告实际变更、已执行验证与未覆盖风险。不得把设计目标、模拟测试或未执行的命令写成已实现或已通过。

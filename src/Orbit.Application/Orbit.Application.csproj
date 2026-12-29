@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Orbit.Core/Orbit.Core.csproj" />
+  </ItemGroup>
+</Project>
