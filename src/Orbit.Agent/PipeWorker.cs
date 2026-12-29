@@ -11,7 +11,11 @@ namespace Orbit.Agent;
 
 public sealed class PipeWorker(string name, ILocalApi api, ILogger<PipeWorker> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        ListenAsync(name, ServeAsync, stoppingToken);
+
+    internal static async Task ListenAsync(string pipeName,
+        Func<NamedPipeServerStream, CancellationToken, Task> serve, CancellationToken stoppingToken)
     {
         var clients = new List<Task>();
         try
@@ -20,10 +24,10 @@ public sealed class PipeWorker(string name, ILocalApi api, ILogger<PipeWorker> l
             {
                 clients.RemoveAll(t => t.IsCompleted);
                 if (clients.Count >= 64) await Task.WhenAny(clients).WaitAsync(stoppingToken);
-                var pipe = UserPipe.Create(name);
+                var pipe = UserPipe.Create(pipeName);
                 try { await pipe.WaitForConnectionAsync(stoppingToken); }
                 catch { await pipe.DisposeAsync(); throw; }
-                clients.Add(ServeAsync(pipe, stoppingToken));
+                clients.Add(serve(pipe, stoppingToken));
             }
         }
         finally { await Task.WhenAll(clients); }

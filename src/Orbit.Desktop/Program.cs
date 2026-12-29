@@ -11,7 +11,7 @@ public partial class App : Application
     public static void Main(string[] args)
     {
         var builder = AppBuilder.Configure<App>().UsePlatformDetect();
-        if (OperatingSystem.IsWindows() && args.Contains("--software-rendering"))
+        if (OperatingSystem.IsWindows() && !args.Contains("--platform-rendering"))
         {
             builder.With(new Win32PlatformOptions
             {

@@ -15,6 +15,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Opened += (_, _) => Model.ScrollRequested += Scroll;
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == WindowStateProperty && DataContext is Dashboard dashboard)
+                dashboard.Minimized = WindowState == WindowState.Minimized;
+        };
         Closed += (_, _) => Model.ScrollRequested -= Scroll;
     }
 

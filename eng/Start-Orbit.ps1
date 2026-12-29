@@ -2,7 +2,8 @@ param(
     [string]$DevRoot,
     [switch]$BuildOnly,
     [switch]$SoftwareRendering,
-    [switch]$Rebuild
+    [switch]$Rebuild,
+    [switch]$PlatformRendering
 )
 
 # Use an isolated SDK when supplied, otherwise rely on the current .NET 10 environment.
@@ -18,7 +19,7 @@ if ($DevRoot) {
 
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    $output = Join-Path (Get-Location) 'artifacts\local-v022'
+    $output = Join-Path (Get-Location) 'artifacts\local-v023'
     if ($Rebuild -or $BuildOnly -or !(Test-Path "$output\Orbit.exe") -or !(Test-Path "$output\Agent\Orbit.Agent.exe")) {
         dotnet publish src/Orbit.Desktop/Orbit.Desktop.csproj -c Release -o $output
         if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed' }
@@ -26,7 +27,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Agent publish failed' }
     }
     if (!$BuildOnly) {
-        if ($SoftwareRendering) { & "$output\Orbit.exe" --software-rendering }
+        if ($PlatformRendering) { & "$output\Orbit.exe" --platform-rendering }
+        elseif ($SoftwareRendering) { & "$output\Orbit.exe" --software-rendering }
         else { & "$output\Orbit.exe" }
     }
 } finally {

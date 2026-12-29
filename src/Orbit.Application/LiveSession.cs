@@ -152,7 +152,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
                     bool stopped = game is "Off" or "Failed";
                     switch (operation)
                     {
-                        case "Start" when Managed && stopped && wrapper == "Running":
+                        case "Start" when Managed && game == "Off" && wrapper == "Running":
                             ValidateLaunch();
                             awaitingReady = true;
                             game = "Starting";
@@ -259,14 +259,17 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
             lock (sync)
             {
                 child = null;
-                bool uncertain = Managed && (game is "Running" or "Stopping" or "Unknown") && (!closing || code != 0);
+                // Losing the wrapper while it may own a game process is not proof of child exit.
+                bool uncertain = Managed && game is ("Starting" or "Running" or "Stopping" or "Unknown");
+                if (uncertain)
+                    Log("Orbit", "MCDR 已退出，未确认游戏进程结束。已禁止重复启动，请核验进程和端口。");
                 // Vanilla can return zero after a fatal bootstrap error, including a failed bind.
                 var failedBeforeReady = awaitingReady && !closing;
                 if (failedBeforeReady)
                     Log("Orbit", "服务端在就绪前退出，请检查端口、Java 版本和上方错误。");
                 game = uncertain ? "Unknown" : code != 0 || failedBeforeReady || (game == "Failed" && !closing)
                     ? "Failed" : "Off";
-                wrapper = Managed && code != 0 ? "Failed" : "Off";
+                wrapper = Managed && (code != 0 || uncertain) ? "Failed" : "Off";
             }
             process.Dispose();
             if (game != "Unknown") await registry.SaveAsync(Profile, false, CancellationToken.None);

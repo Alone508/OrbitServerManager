@@ -146,8 +146,11 @@ public class DesktopTests
                     Assert.Equal("first", Assert.Single(model.Console.Visible).Text);
                     await Task.Delay(650, limit.Token);
                     Assert.Equal(1, api.Reads);
+                    model.Minimized = true;
                     await first.StopAsync(limit.Token);
                     await second.StartAsync(limit.Token);
+                    while (model.Console.Visible.Count != 0) await Task.Delay(20, limit.Token);
+                    model.Minimized = false;
                     while (!model.Console.Visible.Any(x => x.Text == "second")) await Task.Delay(20, limit.Token);
                     Assert.Single(model.Console.Visible);
                 }

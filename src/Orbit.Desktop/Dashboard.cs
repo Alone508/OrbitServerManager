@@ -14,7 +14,8 @@ public record Card(InstanceView State)
     public bool Managed => State.Mode == "Mcdr";
     public string Mode => Managed ? "MCDR 托管" : "Java 直启";
     public bool Running => State.Game == "Running";
-    public bool CanStart => (State.Game is "Off" or "Failed") && (State.Wrapper is "Off" or "Running" or "Failed");
+    public bool CanStart => !(Managed && State.Game == "Failed" && State.Pid != null) &&
+        (State.Game is "Off" or "Failed") && (State.Wrapper is "Off" or "Running" or "Failed");
     public bool Active => State.Wrapper != "Stopping" &&
         (State.Pid != null || Running || State.Wrapper == "Running");
     public bool Offline => !Active && CanStart;
@@ -24,9 +25,12 @@ public record Card(InstanceView State)
         "Starting" or "Stopping" => "#719BFF", _ => "#8495AF"
     };
     public bool NeedsAttention => Hint.Length != 0;
-    public string Hint => State.Game switch
+    public string Hint => Managed && State.Wrapper == "Failed" && State.Game == "Unknown"
+        ? "MCDR 已退出，游戏服可能仍在运行。请核验进程和端口。"
+        : State.Game switch
     {
         "Unknown" => "控制受限，请核验进程和端口，勿重复启动。",
+        "Failed" when Managed && State.Pid != null => "游戏服异常退出，请等待 MCDR 退出或关闭整个实例。",
         "Failed" => "启动失败或异常退出，请检查最近的输出和退出码。",
         _ => ""
     };
@@ -72,6 +76,8 @@ public partial class Dashboard : ObservableObject, IDisposable
         if (wake.CurrentCount == 0) wake.Release();
     }
 
+    [ObservableProperty] private bool minimized;
+    partial void OnMinimizedChanged(bool value) => WakeConsole();
     partial void OnImportingChanged(bool value) => WakeConsole();
     public event Action? ScrollRequested;
 
@@ -97,24 +103,26 @@ public partial class Dashboard : ObservableObject, IDisposable
             ticket = null;
             Reviewed = Scanned = false;
         }
+        var previous = Selected?.State;
+        var reconnect = !Ready;
         var selected = pendingSelection ?? Selected?.State.Id;
         if (snapshot.Instances.Length == 0 && !Ready) Importing = true;
         HasItems = snapshot.Instances.Length > 0;
         for (int i = 0; i < snapshot.Instances.Length; i++)
         {
-            var card = new Card(snapshot.Instances[i]);
-            if (i >= Items.Count) Items.Add(card);
-            else if (Items[i] != card) Items[i] = card;
+            var state = snapshot.Instances[i];
+            if (i >= Items.Count) Items.Add(new Card(state));
+            else if (Items[i].State != state) Items[i] = new Card(state);
         }
         while (Items.Count > snapshot.Instances.Length) Items.RemoveAt(Items.Count - 1);
         var match = Array.FindIndex(snapshot.Instances, x => x.Id == selected);
         if (match >= 0) pendingSelection = null;
         Index = !HasItems ? -1 : Math.Max(0, match);
-        OnPropertyChanged(nameof(Selected));
+        if (previous != Selected?.State) OnPropertyChanged(nameof(Selected));
         if (!Ready) Note("已同步本机实例");
         Connection = "●  本机已连接";
         Ready = true;
-        WakeConsole();
+        if (reconnect || previous != Selected?.State) WakeConsole();
     }
 
     public async Task ConnectAsync()
@@ -207,7 +215,7 @@ public partial class Dashboard : ObservableObject, IDisposable
                 wake.Wait(0); // Coalesce selection and snapshot notifications on the UI thread.
                 delay = Timeout.Infinite;
                 var card = Selected;
-                if (!Ready || card == null || Importing) continue;
+                if (!Ready || card == null || Importing || Minimized) continue;
                 var id = card.State.Id;
                 if (active != id || selection != selectionVersion)
                 {
@@ -219,7 +227,7 @@ public partial class Dashboard : ObservableObject, IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(4));
                 var response = await client.SendAsync(new Request("Logs", id, Cursor: cursor), timeout.Token);
-                if (selection != selectionVersion || Selected?.State.Id != id || response.AgentId != agentId) continue;
+                if (Minimized || selection != selectionVersion || Selected?.State.Id != id || response.AgentId != agentId) continue;
                 var logs = response.Logs;
                 if (logs is { Length: > 0 })
                 {

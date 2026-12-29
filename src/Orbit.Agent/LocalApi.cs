@@ -21,8 +21,19 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
     private readonly Queue<Guid> order = [];
     private readonly SemaphoreSlim importsGate = new(1);
     private readonly Guid agentId = Guid.NewGuid();
+    private readonly object publication = new();
     private long revision;
     public event Action<Response>? Changed;
+
+    internal bool Busy
+    {
+        get
+        {
+            lock (requests)
+                return requests.Values.Any(r => !r.Result.IsCompleted) ||
+                    sessions.Values.Any(s => s.State.Pid != null || !s.ExitCleanup.IsCompleted);
+        }
+    }
 
     public Task WaitForExitCleanupAsync() => Task.WhenAll(sessions.Values.Select(s => s.ExitCleanup));
 
@@ -34,13 +45,27 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
 
     private LiveSession Create(ServerProfile profile, bool interrupted) =>
         new(profile, interrupted, Path.Combine(home, profile.Id), imports, game, wrapper, registry, platform,
-            () => Changed?.Invoke(Snapshot(Interlocked.Increment(ref revision))));
+            () => Publish());
+
+    private Response Publish()
+    {
+        // With a one-slot subscriber queue an older producer must never overwrite a newer snapshot.
+        lock (publication)
+        {
+            var response = Snapshot(++revision);
+            Changed?.Invoke(response);
+            return response;
+        }
+    }
 
     private Response Snapshot(long version) => new(version, sessions.Values.Select(x => x.State)
         .OrderBy(x => x.Name).ThenBy(x => x.Id).Select(x => new InstanceView(x.Id, x.Name,
             x.Mode.ToString(), x.Wrapper, x.Game, x.Generation, x.Directory, x.Pid)).ToArray(), AgentId: agentId);
 
-    public Task<Response> ReadAsync(CancellationToken token) => Task.FromResult(Snapshot(Interlocked.Read(ref revision)));
+    public Task<Response> ReadAsync(CancellationToken token)
+    {
+        lock (publication) return Task.FromResult(Snapshot(revision));
+    }
 
     public Task<Response> HandleAsync(Request request, CancellationToken token)
     {
@@ -114,9 +139,7 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
                         sessions[profile.Id] = Create(profile, false);
                     }
                     else await sessions[profile.Id].RebindAsync(profile, token);
-                    var response = Snapshot(Interlocked.Increment(ref revision));
-                    Changed?.Invoke(response);
-                    return response with { Ticket = profile.Id };
+                    return Publish() with { Ticket = profile.Id };
                 }
                 finally { importsGate.Release(); }
             }
@@ -124,6 +147,7 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
             if (r.Operation == "Logs")
                 return new(0, [], AgentId: agentId, Logs: session.Logs(r.Cursor).Select(x => new LogEntry(x.Sequence, x.Source, x.Text)).ToArray());
             await session.ExecuteAsync(r.Operation, r.Text, token);
+            if (r.Operation == "Console") return new(0, []);
             return await ReadAsync(token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

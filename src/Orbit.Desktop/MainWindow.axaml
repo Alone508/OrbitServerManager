@@ -56,7 +56,7 @@
           <TextBlock Text="{Binding Selected.Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Selected.Name}" FontSize="26" FontWeight="SemiBold"/>
           <TextBlock Classes="caption" Text="{Binding Selected.State.Directory}" ToolTip.Tip="{Binding Selected.State.Directory}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <TextBlock Grid.Column="1" Classes="caption" Text="v0.2.2   /   本机" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="1" Classes="caption" Text="v0.2.3   /   本机" VerticalAlignment="Center"/>
       </Grid>
       <Border Grid.Row="1" Classes="panel">
         <StackPanel Spacing="9">

@@ -87,18 +87,19 @@ public sealed class LocalServerTests : IDisposable
         Assert.True(platform.PortBusy(((System.Net.IPEndPoint)socket.Client.LocalEndPoint!).Port));
     }
 
-    private sealed class BrokenInput : ILocalPlatform, IChild
+    private sealed class BrokenInput(bool ready = true) : ILocalPlatform, IChild
     {
         public int Id => 42;
-        public int Starts { get; private set; }
+        private int starts;
+        public int Starts => starts;
         public TaskCompletionSource<int> Exit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<int> Completion => Exit.Task;
         public bool PortBusy(int port) => false;
         public IChild Start(Launch launch, Action<string, bool> output)
         {
-            Starts++;
+            Interlocked.Increment(ref starts);
             for (int i = 0; i < 200; i++) output(new string('x', 4096), false);
-            output("[Server thread/INFO]: Done (1.0s)!", false);
+            if (ready) output("[Server thread/INFO]: Done (1.0s)!", false);
             return this;
         }
         public Task WriteAsync(string input, CancellationToken token) => throw new IOException();
@@ -127,6 +128,62 @@ public sealed class LocalServerTests : IDisposable
         await session.ExitCleanup.WaitAsync(Token);
         Assert.Equal(1, child.Starts);
         Assert.Null(session.State.Pid);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WrapperLossWithoutChildExitEvidenceLocksInstance(bool ready)
+    {
+        var folder = temp.CreateSubdirectory("server");
+        File.WriteAllText(Path.Combine(folder.FullName, "eula.txt"), "eula=true");
+        File.WriteAllText(Path.Combine(Root, "config.yml"), "start_command: [java, -jar, fixture.jar]");
+        File.WriteAllText(Path.Combine(Root, "permission.yml"), "");
+        var child = new BrokenInput(ready);
+        var imports = new ImportService(wrapper, platform, child);
+        var profile = imports.Inspect(new(Root)) with { Id = "managed" };
+        var registry = new ServerRegistry(Path.Combine(Root, "registry.db"));
+        await registry.ReadAsync(Token);
+        var session = new LiveSession(profile, false, Path.Combine(Root, "scratch"), imports,
+            new GamePlans(), wrapper, registry, child, () => { });
+        await session.ExecuteAsync("Start", null, Token);
+        child.Exit.SetResult(9);
+        await session.ExitCleanup.WaitAsync(Token);
+        Assert.Equal("Unknown", session.State.Game);
+        Assert.Equal("Failed", session.State.Wrapper);
+        Assert.True(Assert.Single(await registry.ReadAsync(Token)).Interrupted);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("Start", null, Token));
+        Assert.Equal(1, child.Starts);
+    }
+
+    [Fact]
+    public async Task ConcurrentSessionsPublishOrderedSnapshotsAndDeduplicateStarts()
+    {
+        var registry = new ServerRegistry(Path.Combine(Root, "registry.db"));
+        await registry.ReadAsync(Token);
+        var child = new BrokenInput();
+        var imports = new ImportService(wrapper, platform, child);
+        var node = new LocalApi(imports, new GamePlans(), wrapper, registry, child, Root);
+        for (int i = 0; i < 8; i++)
+        {
+            var dir = temp.CreateSubdirectory($"instance {i}").FullName;
+            File.WriteAllText(Path.Combine(dir, "eula.txt"), "eula=true");
+            File.WriteAllText(Path.Combine(dir, "fixture.jar"), "");
+            File.WriteAllText(Path.Combine(dir, "server.properties"), $"server-port={28000 + i}");
+            await registry.SaveAsync(imports.Inspect(new(dir)) with { Id = i.ToString() }, false, Token);
+        }
+        await node.InitializeAsync(Token);
+        var revisions = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        node.Changed += r => revisions.Enqueue(r.Revision);
+        var requests = Enumerable.Range(0, 8).Select(i => new Request("Start", i.ToString(), Guid.NewGuid())).ToArray();
+        var responses = await Task.WhenAll(requests.Concat(requests).Select(r => node.HandleAsync(r, Token)));
+        Assert.All(responses, r => Assert.Null(r.Error));
+        Assert.All((await node.ReadAsync(Token)).Instances, x => Assert.Equal("Running", x.Game));
+        Assert.Equal(8, child.Starts);
+        child.Exit.SetResult(4);
+        await node.WaitForExitCleanupAsync().WaitAsync(Token);
+        Assert.All((await node.ReadAsync(Token)).Instances, x => Assert.Equal("Failed", x.Game));
+        Assert.Equal(Enumerable.Range(1, revisions.Count).Select(i => (long)i), revisions);
     }
 
     private async Task RunTool(string file, string folder, params string[] args)
@@ -250,10 +307,29 @@ public sealed class LocalServerTests : IDisposable
             Assert.Null((await client.SendAsync(start, Token)).Error);
             Assert.Null((await client.SendAsync(start, Token)).Error);
             await Wait(x => x.Game == "Running");
-            await using (var stream = new AgentClient(pipe).WatchAsync(Token).GetAsyncEnumerator())
+            var endpoint = pipe + "-gateway";
+            var before = await api.ReadAsync(Token);
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                Assert.True(await stream.MoveNextAsync());
-                Assert.Equal(1, stream.Current.Instances.Single().Generation);
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                var relay = SessionGateway.RelayAsync(endpoint, pipe, lifetime.Token);
+                try
+                {
+                    var attached = new AgentClient(endpoint);
+                    await using var stream = attached.WatchAsync(Token).GetAsyncEnumerator();
+                    Assert.True(await stream.MoveNextAsync());
+                    Assert.Equal(before.AgentId, stream.Current.AgentId);
+                    Assert.Equal(before.Instances.Single().Pid, stream.Current.Instances.Single().Pid);
+                    Assert.Equal(1, stream.Current.Instances.Single().Generation);
+                    Assert.Null((await attached.SendAsync(start, Token)).Error);
+                    Assert.Null((await attached.SendAsync(new Request("Console", id, Guid.NewGuid(),
+                        Text: $"say attached-{attempt}"), Token)).Error);
+                }
+                finally
+                {
+                    lifetime.Cancel();
+                    try { await relay; } catch (OperationCanceledException) { }
+                }
             }
             Assert.NotNull((await Send("Console", "say hi\nstop")).Error);
             Assert.Null((await Send("Console", "say 测试")).Error);
@@ -264,13 +340,19 @@ public sealed class LocalServerTests : IDisposable
                 await Task.Delay(50, Token);
             }
             var logs = (await ReadLogs());
+            Assert.Contains(logs, x => x.Text.Contains("echo:say attached-0"));
+            Assert.Contains(logs, x => x.Text.Contains("echo:say attached-1"));
             Assert.True(logs.Any(x => x.Text.Contains("echo:say 测试")), string.Join("\n", logs.TakeLast(8)));
             Assert.Null((await Send("RestartGame")).Error);
             await Wait(x => x.Game == "Running" && x.Generation == 2);
             if (managed)
             {
-                Assert.Null((await Send("RestartInstance")).Error);
+                Assert.Null((await Send("Console", "crash")).Error);
+                await Wait(x => x.Game == "Failed" && x.Pid == null);
+                Assert.Null((await Send("Start")).Error);
                 await Wait(x => x.Game == "Running" && x.Generation == 3);
+                Assert.Null((await Send("RestartInstance")).Error);
+                await Wait(x => x.Game == "Running" && x.Generation == 4);
                 Assert.Null((await Send("StopGame")).Error);
                 await Wait(x => x.Game == "Off" && x.Wrapper == "Running");
             }

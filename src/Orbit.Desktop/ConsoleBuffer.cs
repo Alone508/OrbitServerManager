@@ -26,7 +26,7 @@ public partial class ConsoleBuffer : ObservableObject
 
     private bool Matches(ConsoleRow row) =>
         (Filter switch { 1 => row.Warning, 2 => row.Source == "MCDR", 3 => row.Source == "Orbit", _ => true })
-        && row.Display.Contains(Query ?? "", StringComparison.OrdinalIgnoreCase);
+        && (string.IsNullOrEmpty(Query) || row.Display.Contains(Query, StringComparison.OrdinalIgnoreCase));
 
     partial void OnQueryChanged(string value) => Refresh();
     partial void OnFilterChanged(int value) => Refresh();
@@ -65,7 +65,9 @@ public partial class ConsoleBuffer : ObservableObject
             if (Matches(row)) removed++;
         }
         if (removed > 0) Visible.RemoveRange(0, removed);
-        Visible.AddRange(batch.Where(Matches));
-        Updated?.Invoke();
+        int before = Visible.Count;
+        if (Filter == 0 && string.IsNullOrEmpty(Query)) Visible.AddRange(batch);
+        else Visible.AddRange(batch.Where(Matches));
+        if (before != Visible.Count) Updated?.Invoke();
     }
 }
