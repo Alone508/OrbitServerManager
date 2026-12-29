@@ -90,6 +90,16 @@ public sealed class LocalPlatform : ILocalPlatform, IRuntimeProbe
         public void Dispose() => process.Dispose();
     }
 
+    public static string ParseJavaVersion(string output)
+    {
+        // JVM options and warnings may precede the version on stderr.
+        foreach (var line in output.Split('\n', StringSplitOptions.TrimEntries))
+            if (line.StartsWith("java version \"", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("openjdk version \"", StringComparison.OrdinalIgnoreCase))
+                return line;
+        throw new InvalidDataException("未能识别 Java 版本");
+    }
+
     public async Task<RuntimeInfo> DetectAsync(string kind, string path, CancellationToken token)
     {
         bool java = kind == "java";
@@ -131,13 +141,7 @@ public sealed class LocalPlatform : ILocalPlatform, IRuntimeProbe
             }
         }
 
-        if (java)
-        {
-            var version = (await Probe("-version")).Split('\n')[0].Trim();
-            if (!version.Contains("version", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("未能识别 Java 版本");
-            return new(path, version);
-        }
+        if (java) return new(path, ParseJavaVersion(await Probe("-version")));
         var python = await Probe("--version");
         var mcdr = await Probe("-B", "-m", "mcdreforged", "-V");
         if (!Regex.IsMatch(mcdr, @"MCDReforged 2\.(1[3-9]|[2-9]\d)\."))

@@ -60,6 +60,15 @@ public sealed class LocalServerTests : IDisposable
         Assert.False(File.Exists(Path.Combine(Root, "instance.json")));
     }
 
+    [Theory]
+    [InlineData("NOTE: Picked up JDK_JAVA_OPTIONS: -Xmx1G", "java version \"21.0.3\" 2024-04-16 LTS")]
+    [InlineData("Picked up JAVA_TOOL_OPTIONS: -Dapp.version=test", "openjdk version \"17.0.10\" 2024-01-16")]
+    public void JavaVersionIgnoresOptionBanners(string notice, string version)
+    {
+        Assert.Equal(version, LocalPlatform.ParseJavaVersion($"{notice}\r\n{version}\r\nVM details"));
+        Assert.Throws<InvalidDataException>(() => LocalPlatform.ParseJavaVersion(notice));
+    }
+
     [Fact]
     public void PlayerChatDoesNotSignalReadiness()
     {
