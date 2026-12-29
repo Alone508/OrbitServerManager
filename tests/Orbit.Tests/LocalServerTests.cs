@@ -87,6 +87,48 @@ public sealed class LocalServerTests : IDisposable
         Assert.True(platform.PortBusy(((System.Net.IPEndPoint)socket.Client.LocalEndPoint!).Port));
     }
 
+    private sealed class BrokenInput : ILocalPlatform, IChild
+    {
+        public int Id => 42;
+        public int Starts { get; private set; }
+        public TaskCompletionSource<int> Exit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<int> Completion => Exit.Task;
+        public bool PortBusy(int port) => false;
+        public IChild Start(Launch launch, Action<string, bool> output)
+        {
+            Starts++;
+            for (int i = 0; i < 200; i++) output(new string('x', 4096), false);
+            output("[Server thread/INFO]: Done (1.0s)!", false);
+            return this;
+        }
+        public Task WriteAsync(string input, CancellationToken token) => throw new IOException();
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task FailedRestartWriteCannotTriggerDelayedRelaunch()
+    {
+        File.WriteAllText(Path.Combine(Root, "fixture.jar"), "");
+        File.WriteAllText(Path.Combine(Root, "eula.txt"), "eula=true");
+        var child = new BrokenInput();
+        var imports = new ImportService(wrapper, platform, child);
+        var profile = imports.Inspect(new(Root)) with { Id = "fixture" };
+        var registry = new ServerRegistry(Path.Combine(Root, "test.db"));
+        await registry.ReadAsync(Token);
+        var session = new LiveSession(profile, false, Root, imports, new GamePlans(), wrapper,
+            registry, child, () => { });
+        await session.ExecuteAsync("Start", null, Token);
+        Assert.Equal("Running", session.State.Game);
+        Assert.True(session.Logs(0)[0].Sequence > 70);
+        await Assert.ThrowsAsync<IOException>(() => session.ExecuteAsync("RestartGame", null, Token));
+        Assert.Equal("Unknown", session.State.Game);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("Start", null, Token));
+        child.Exit.SetResult(0);
+        await session.ExitCleanup.WaitAsync(Token);
+        Assert.Equal(1, child.Starts);
+        Assert.Null(session.State.Pid);
+    }
+
     private async Task RunTool(string file, string folder, params string[] args)
     {
         var start = new ProcessStartInfo(file) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true };

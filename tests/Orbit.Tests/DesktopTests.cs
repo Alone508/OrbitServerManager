@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.VisualTree;
 using Orbit.Desktop;
+using Orbit.Contracts;
 using Orbit.Agent;
 using Orbit.Core;
 using Orbit.Platform;
@@ -43,6 +44,14 @@ public class DesktopTests
                 Assert.Equal("Managed", model.Selected?.Name);
                 Assert.True(stop.IsEffectivelyVisible);
                 Assert.True(stop.IsEffectivelyEnabled);
+                for (int batch = 0; batch < 30; batch++)
+                {
+                    model.Console.Append(Enumerable.Range(batch * 40, 40)
+                        .Select(i => new LogEntry(i, "stdout", $"测试 {i}")).ToArray(), false);
+                    window.UpdateLayout();
+                }
+                model.Console.Query = "测试 1199";
+                Assert.Single(model.Console.Visible);
                 window.UpdateLayout();
                 Assert.True(window.GetVisualDescendants().OfType<ListBox>()
                     .Single(x => x.Name == "ConsoleLines").Bounds.Height > 80);
@@ -97,6 +106,63 @@ public class DesktopTests
         {
             await worker.StopAsync(default);
             folder.Delete(true);
+        }
+    }
+
+    private sealed class LogApi(string text) : ILocalApi
+    {
+        private readonly Guid id = Guid.NewGuid();
+        public int Reads;
+        public event Action<Response>? Changed { add { } remove { } }
+        public Task<Response> ReadAsync(CancellationToken token) => Task.FromResult(
+            new Response(1, [new("same", "local", "Direct", "Off", "Off", 0)], AgentId: id));
+        public Task<Response> HandleAsync(Request request, CancellationToken token)
+        {
+            Interlocked.Increment(ref Reads);
+            return Task.FromResult(new Response(0, [], AgentId: id,
+                Logs: request.Cursor == 0 ? [new(1, "stdout", text)] : []));
+        }
+    }
+
+    [Fact]
+    public async Task IdleConsoleSleepsAndReplaysFromNewAgentWithoutMixingLogs()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var name = $"orbit-reconnect-{Guid.NewGuid():N}";
+        var api = new LogApi("first");
+        using var first = new PipeWorker(name, api, NullLogger<PipeWorker>.Instance);
+        using var second = new PipeWorker(name, new LogApi("second"), NullLogger<PipeWorker>.Instance);
+        await first.StartAsync(limit.Token);
+        try
+        {
+            using var session = HeadlessUnitTestSession.StartNew(typeof(DesktopTests));
+            await session.Dispatch(async () =>
+            {
+                var model = new Dashboard(new AgentClient(name));
+                var connection = model.ConnectAsync();
+                try
+                {
+                    while (model.Console.Visible.Count == 0) await Task.Delay(20, limit.Token);
+                    Assert.Equal("first", Assert.Single(model.Console.Visible).Text);
+                    await Task.Delay(650, limit.Token);
+                    Assert.Equal(1, api.Reads);
+                    await first.StopAsync(limit.Token);
+                    await second.StartAsync(limit.Token);
+                    while (!model.Console.Visible.Any(x => x.Text == "second")) await Task.Delay(20, limit.Token);
+                    Assert.Single(model.Console.Visible);
+                }
+                finally
+                {
+                    model.Dispose();
+                    await connection;
+                }
+                return true;
+            }, limit.Token);
+        }
+        finally
+        {
+            await first.StopAsync(default);
+            await second.StopAsync(default);
         }
     }
 

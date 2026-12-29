@@ -20,6 +20,7 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
     private readonly Dictionary<Guid, (Request Request, Task<Response> Result)> requests = [];
     private readonly Queue<Guid> order = [];
     private readonly SemaphoreSlim importsGate = new(1);
+    private readonly Guid agentId = Guid.NewGuid();
     private long revision;
     public event Action<Response>? Changed;
 
@@ -37,7 +38,7 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
 
     private Response Snapshot(long version) => new(version, sessions.Values.Select(x => x.State)
         .OrderBy(x => x.Name).ThenBy(x => x.Id).Select(x => new InstanceView(x.Id, x.Name,
-            x.Mode.ToString(), x.Wrapper, x.Game, x.Generation, x.Directory, x.Pid)).ToArray());
+            x.Mode.ToString(), x.Wrapper, x.Game, x.Generation, x.Directory, x.Pid)).ToArray(), AgentId: agentId);
 
     public Task<Response> ReadAsync(CancellationToken token) => Task.FromResult(Snapshot(Interlocked.Read(ref revision)));
 
@@ -121,7 +122,7 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
             }
             if (!sessions.TryGetValue(r.InstanceId, out var session)) throw new InvalidDataException("未知实例");
             if (r.Operation == "Logs")
-                return new(0, [], Logs: session.Logs(r.Cursor).Select(x => new LogEntry(x.Sequence, x.Source, x.Text)).ToArray());
+                return new(0, [], AgentId: agentId, Logs: session.Logs(r.Cursor).Select(x => new LogEntry(x.Sequence, x.Source, x.Text)).ToArray());
             await session.ExecuteAsync(r.Operation, r.Text, token);
             return await ReadAsync(token);
         }

@@ -18,6 +18,18 @@ public record Card(InstanceView State)
     public bool Active => State.Wrapper != "Stopping" &&
         (State.Pid != null || Running || State.Wrapper == "Running");
     public bool Offline => !Active && CanStart;
+    public string Dot => State.Game switch
+    {
+        "Running" => "#39BEA0", "Failed" or "Unknown" => "#E99A55",
+        "Starting" or "Stopping" => "#719BFF", _ => "#8495AF"
+    };
+    public bool NeedsAttention => Hint.Length != 0;
+    public string Hint => State.Game switch
+    {
+        "Unknown" => "控制受限，请核验进程和端口，勿重复启动。",
+        "Failed" => "启动失败或异常退出，请检查最近的输出和退出码。",
+        _ => ""
+    };
     public string Game => Status(State.Game);
     public string Wrapper => Managed ? Status(State.Wrapper) : "不适用";
     public string Process => State.Pid is int pid ? $"PID {pid}   ·   #{State.Generation}" : "—";
@@ -33,7 +45,11 @@ public partial class Dashboard : ObservableObject, IDisposable
 {
     private readonly AgentClient client;
     public Dashboard() : this(new AgentClient(Protocol.PipeName)) { }
-    public Dashboard(AgentClient client) => this.client = client;
+    public Dashboard(AgentClient client)
+    {
+        this.client = client;
+        Console.Updated += () => { if (Follow) ScrollRequested?.Invoke(); };
+    }
     private readonly CancellationTokenSource lifetime = new();
     public ObservableCollection<Card> Items { get; } = [];
 
@@ -48,7 +64,15 @@ public partial class Dashboard : ObservableObject, IDisposable
     [ObservableProperty] private string input = "";
     [ObservableProperty] private string message = "正在等待本机 Agent";
     [ObservableProperty] private bool follow = true;
-    public ObservableCollection<string> Output { get; } = [];
+    public ConsoleBuffer Console { get; } = new();
+    private readonly SemaphoreSlim wake = new(0, 1);
+    private Guid? agentId;
+    private void WakeConsole()
+    {
+        if (wake.CurrentCount == 0) wake.Release();
+    }
+
+    partial void OnImportingChanged(bool value) => WakeConsole();
     public event Action? ScrollRequested;
 
     private string? pendingSelection;
@@ -65,6 +89,14 @@ public partial class Dashboard : ObservableObject, IDisposable
 
     private void Apply(Response snapshot)
     {
+        if (agentId != snapshot.AgentId || (!Ready && agentId == null))
+        {
+            agentId = snapshot.AgentId;
+            selectionVersion++;
+            Console.Clear();
+            ticket = null;
+            Reviewed = Scanned = false;
+        }
         var selected = pendingSelection ?? Selected?.State.Id;
         if (snapshot.Instances.Length == 0 && !Ready) Importing = true;
         HasItems = snapshot.Instances.Length > 0;
@@ -82,6 +114,7 @@ public partial class Dashboard : ObservableObject, IDisposable
         if (!Ready) Note("已同步本机实例");
         Connection = "●  本机已连接";
         Ready = true;
+        WakeConsole();
     }
 
     public async Task ConnectAsync()
@@ -99,12 +132,17 @@ public partial class Dashboard : ObservableObject, IDisposable
         {
             try
             {
-                await foreach (var snapshot in client.WatchAsync(token)) Apply(snapshot);
+                await foreach (var snapshot in client.WatchAsync(token))
+                {
+                    attemptedLaunch = false;
+                    Apply(snapshot);
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException
                 or InvalidDataException or System.Text.Json.JsonException)
             {
+                if (Ready) Note("已断开，重连后将同步状态，不会重发命令。");
                 Ready = false;
                 Connection = "连接中断 · 自动重连中";
                 if (!attemptedLaunch && ex is TimeoutException)
@@ -141,7 +179,10 @@ public partial class Dashboard : ObservableObject, IDisposable
     partial void OnIndexChanged(int value)
     {
         selectionVersion++;
-        Output.Clear();
+        Console.Clear();
+        Console.Query = "";
+        Console.Filter = 0;
+        WakeConsole();
         Input = "";
         draft = "";
         history.Clear();
@@ -157,41 +198,38 @@ public partial class Dashboard : ObservableObject, IDisposable
     {
         string? active = null;
         long cursor = 0, selection = -1;
-        bool catchingUp = false;
+        int delay = Timeout.Infinite;
         while (!token.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(catchingUp ? 15 : 250, token);
-                catchingUp = false;
-                var id = Selected?.State.Id;
+                await wake.WaitAsync(delay, token);
+                wake.Wait(0); // Coalesce selection and snapshot notifications on the UI thread.
+                delay = Timeout.Infinite;
+                var card = Selected;
+                if (!Ready || card == null || Importing) continue;
+                var id = card.State.Id;
                 if (active != id || selection != selectionVersion)
                 {
                     selection = selectionVersion;
                     active = id;
-                    Output.Clear();
+                    Console.Clear();
                     cursor = 0;
                 }
-                if (!Ready || id == null || Importing) continue;
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(4));
                 var response = await client.SendAsync(new Request("Logs", id, Cursor: cursor), timeout.Token);
-                if (selection != selectionVersion || Selected?.State.Id != id || response.Logs is not { Length: > 0 } logs) continue;
-                catchingUp = logs.Length == 40;
-                if (logs[0].Sequence != cursor + 1) Output.Add("··· 较早输出已过期 ···");
-                foreach (var line in logs)
+                if (selection != selectionVersion || Selected?.State.Id != id || response.AgentId != agentId) continue;
+                var logs = response.Logs;
+                if (logs is { Length: > 0 })
                 {
-                    Output.Add(line.Source switch
-                    {
-                        "stdout" or "MCDR" => line.Text,
-                        _ => $"[{line.Source}] {line.Text}"
-                    });
-                    cursor = line.Sequence;
+                    Console.Append(logs, logs[0].Sequence != cursor + 1);
+                    cursor = logs[^1].Sequence;
                 }
-                while (Output.Count > 1000) Output.RemoveAt(0);
-                if (Follow) ScrollRequested?.Invoke();
+                // Drain the final batch on exit, then wait for a snapshot or selection change.
+                delay = logs?.Length == 40 ? 15 : card.State.Pid != null ? 250 : Timeout.Infinite;
             }
-            catch (Exception ex) when (IsTransportError(ex)) { /* Retry reads only. */ }
+            catch (Exception ex) when (IsTransportError(ex)) { delay = 1500; }
         }
     }
 

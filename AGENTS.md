@@ -56,7 +56,7 @@ $env:NUGET_HTTP_CACHE_PATH = 'D:\Codex\OrbitDev\http'
 
 ## v0.2 运行与测试
 
-- 使用 v2 管道、`%LOCALAPPDATA%\Orbit\Local` 和 `artifacts/local-v021/`，不要停止其他版本的 Agent。桌面断开不会结束进程。中断标记未经核验不可清除。
+- 使用 v2 管道、`%LOCALAPPDATA%\Orbit\Local` 和 `artifacts/local-v022/`，不要停止其他版本的 Agent。桌面断开不会结束进程。中断标记未经核验不可清除。
 - 在本机 PowerShell 设置 `$env:ORBIT_TEST_PYTHON = 'D:\Codex\OrbitDev\mcdr-test\Scripts\python.exe'` 以运行 MCDR 集成测试。其他环境需指向安装了 MCDR 的隔离解释器。JDK 工具需位于 PATH，测试自行编译临时 JAR。未提供测试 Python 时记录跳过项。
 - 仅对已确认可信的解释器执行版本探测。禁止在扫描中执行导入的服务端启动命令。修改 MCDR 配置解析时验证原文件保持不变，禁止把原始启动命令或用户控制台输出写入普通日志。
 - Windows 发布验证可使用 `powershell.exe -File .\eng\Start-Orbit.ps1 -DevRoot D:\Codex\OrbitDev -BuildOnly`，发布前确认目标目录未被运行中的 v0.2 占用。

@@ -17,7 +17,8 @@ using var lease = new FileStream(Path.Combine(home, "agent.lock"), FileMode.Open
     FileAccess.ReadWrite, FileShare.None);
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSerilog(config => config.WriteTo.File(Path.Combine(home, "agent-.log"),
-    rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7));
+    rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7,
+    fileSizeLimitBytes: 4 * 1024 * 1024, rollOnFileSizeLimit: true));
 var platform = new LocalPlatform();
 var plans = new WrapperPlans();
 var api = new LocalApi(new ImportService(plans, platform, platform), new GamePlans(), plans,

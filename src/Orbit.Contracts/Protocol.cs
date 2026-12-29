@@ -10,7 +10,7 @@ public record ImportForm(string Root, string Jar = "", string Java = "", string 
 public record LogEntry(long Sequence, string Source, string Text);
 public record InstanceView(string Id, string Name, string Mode, string Wrapper, string Game, long Generation, string? Directory = null, int? Pid = null);
 public record Response(long Revision, InstanceView[] Instances, string? Error = null, int Version = Protocol.Version,
-    string? Preview = null, string? Ticket = null, LogEntry[]? Logs = null);
+    string? Preview = null, string? Ticket = null, LogEntry[]? Logs = null, Guid? AgentId = null);
 
 public static class Protocol
 {

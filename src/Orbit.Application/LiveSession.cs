@@ -9,6 +9,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
     private readonly SemaphoreSlim gate = new(1);
     private readonly object sync = new();
     private readonly Queue<ConsoleLine> lines = [];
+    private int bufferedChars;
     private static readonly Regex Color = new(@"\x1B\[[0-9;?]*[a-zA-Z]", RegexOptions.NonBacktracking);
     private IChild? child;
     public Task ExitCleanup { get; private set; } = Task.CompletedTask;
@@ -44,6 +45,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
             if (game is "Starting" or "Stopping") game = "Unknown";
             else if (wrapper is "Starting" or "Stopping") wrapper = "Unknown";
             else return;
+            restarting = false;
         }
         Log("Orbit", "60 秒内未确认状态。请检查控制台输出和 handler，禁止重复启动。");
         changed();
@@ -62,6 +64,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
     {
         lock (sync)
         {
+            if (after == sequence) return [];
             if (after > sequence) after = 0;
             return lines.Where(x => x.Sequence > after).Take(40).ToArray();
         }
@@ -71,14 +74,17 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
     {
         lock (sync)
         {
-            if (lines.Count >= 1000) lines.Dequeue();
+            // Bound UTF-16 payload even for a burst of very long stack traces.
+            while (lines.Count > 0 && (lines.Count >= 1000 || bufferedChars + text.Length > 512 * 1024))
+                bufferedChars -= lines.Dequeue().Text.Length;
+            bufferedChars += text.Length;
             lines.Enqueue(new(++sequence, source, text));
         }
     }
 
     private void OnOutput(string text, bool error)
     {
-        var clean = Color.Replace(text, "").TrimEnd();
+        var clean = (text.Contains('\x1B') ? Color.Replace(text, "") : text).TrimEnd();
         Log(error ? "stderr" : clean.StartsWith("[MCDR]") ? "MCDR" : "stdout", clean);
         lock (sync)
         {
@@ -173,11 +179,26 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
                     input = Managed ? wrapperPlans.Command(operation, stopped) : "stop";
                 }
             }
-            changed();
+            if (operation != "Console") changed();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             if (operation != "Console") _ = CheckTransitionAsync(Interlocked.Increment(ref transition), child.Id);
-            await child.WriteAsync(input, timeout.Token);
+            try { await child.WriteAsync(input, timeout.Token); }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException)
+            {
+                if (operation != "Console")
+                {
+                    lock (sync)
+                    {
+                        restarting = innerRestart = closing = false;
+                        game = "Unknown";
+                        if (Managed && wrapper == "Stopping") wrapper = "Unknown";
+                    }
+                    changed();
+                }
+                Log("Orbit", "标准输入写入未确认，请核验进程状态。未自动重试。");
+                throw new IOException("写入未确认，请检查输出后再操作。", ex);
+            }
         }
         finally { gate.Release(); }
     }
