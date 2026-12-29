@@ -9,7 +9,7 @@ using Orbit.Platform;
 
 namespace Orbit.Agent;
 
-public sealed class PipeWorker(string name, Simulator simulator, ILogger<PipeWorker> logger) : BackgroundService
+public sealed class PipeWorker(string name, ILocalApi api, ILogger<PipeWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -41,14 +41,7 @@ public sealed class PipeWorker(string name, Simulator simulator, ILogger<PipeWor
                 await Protocol.WriteAsync(pipe, new Response(0, [], "ProtocolMismatch"), token);
             else if (request.Operation == "Subscribe")
                 await SubscribeAsync(pipe, token);
-            else if (request.RequestId != Guid.Empty &&
-                     Enum.TryParse<ActionKind>(request.Operation, out var action) &&
-                     action.ToString() == request.Operation && Enum.IsDefined(action))
-            {
-                var result = await simulator.ExecuteAsync(request.RequestId, request.InstanceId, action, token);
-                await Protocol.WriteAsync(pipe, Map(result.State, result.Error), token);
-            }
-            else await Protocol.WriteAsync(pipe, new Response(0, [], "InvalidRequest"), token);
+            else await Protocol.WriteAsync(pipe, await api.HandleAsync(request, token), token);
         }
         catch (OperationCanceledException) { }
         catch (IOException) { /* Client disconnected. */ }
@@ -58,34 +51,31 @@ public sealed class PipeWorker(string name, Simulator simulator, ILogger<PipeWor
     private async Task SubscribeAsync(Stream pipe, CancellationToken token)
     {
         // Each event carries a complete snapshot, so slow readers only need the latest one.
-        var events = Channel.CreateBounded<Snapshot>(new BoundedChannelOptions(1)
+        var events = Channel.CreateBounded<Response>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest
         });
-        void Publish(Snapshot snapshot) => events.Writer.TryWrite(snapshot);
-        simulator.Changed += Publish;
+        void Publish(Response snapshot) => events.Writer.TryWrite(snapshot);
+        api.Changed += Publish;
         using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
         var disconnected = pipe.ReadAsync(new byte[1].AsMemory(), session.Token).AsTask();
         try
         {
-            var initial = await simulator.ReadAsync(token);
-            await Protocol.WriteAsync(pipe, Map(initial), token);
+            var initial = await api.ReadAsync(token);
+            await Protocol.WriteAsync(pipe, initial, token);
             while (true)
             {
                 var pending = events.Reader.ReadAsync(session.Token).AsTask();
                 if (await Task.WhenAny(disconnected, pending) == disconnected) return;
-                await Protocol.WriteAsync(pipe, Map(await pending), token);
+                await Protocol.WriteAsync(pipe, await pending, token);
             }
         }
         finally
         {
-            simulator.Changed -= Publish;
+            api.Changed -= Publish;
             session.Cancel();
             try { await disconnected; } catch (OperationCanceledException) { }
         }
     }
 
-    private static Response Map(Snapshot state, string? error = null) =>
-        new(state.Revision, state.Instances.Select(x => new InstanceView(x.Id, x.Name,
-            x.Mode.ToString(), x.Wrapper.ToString(), x.Game.ToString(), x.Generation)).ToArray(), error);
 }

@@ -4,6 +4,8 @@ using Avalonia.Headless;
 using Avalonia.VisualTree;
 using Orbit.Desktop;
 using Orbit.Agent;
+using Orbit.Core;
+using Orbit.Platform;
 using Orbit.Application;
 using Orbit.Client;
 using Orbit.Infrastructure;
@@ -37,7 +39,7 @@ public class DesktopTests
                 var stop = window.GetVisualDescendants().OfType<Button>()
                     .Single(x => x.Content as string == "仅停游戏服");
                 Assert.False(stop.IsEffectivelyVisible);
-                window.GetVisualDescendants().OfType<ListBox>().Single().SelectedIndex = 1;
+                window.GetVisualDescendants().OfType<ListBox>().Single(x => x.Name == "Instances").SelectedIndex = 1;
                 Assert.Equal("Managed", model.Selected?.Name);
                 Assert.True(stop.IsEffectivelyVisible);
                 Assert.True(stop.IsEffectivelyEnabled);
@@ -54,7 +56,7 @@ public class DesktopTests
         var simulator = new Simulator(new SimulationStore(Path.Combine(folder.FullName, "simulation.db")),
             [new DirectSimulator(), new McdrSimulator()]);
         var name = $"orbit-ui-{Guid.NewGuid():N}";
-        using var worker = new PipeWorker(name, simulator, NullLogger<PipeWorker>.Instance);
+        using var worker = new PipeWorker(name, new SimulationApi(simulator), NullLogger<PipeWorker>.Instance);
         await worker.StartAsync(limit.Token);
         try
         {
@@ -68,16 +70,84 @@ public class DesktopTests
                 try
                 {
                     while (!model.Ready) await Task.Delay(20, limit.Token);
-                    var list = window.GetVisualDescendants().OfType<ListBox>().Single();
+                    var list = window.GetVisualDescendants().OfType<ListBox>().Single(x => x.Name == "Instances");
                     Assert.Equal(0, list.SelectedIndex);
                     list.SelectedIndex = 1;
                     await model.SendCommand.ExecuteAsync("Start");
-                    while (model.Items[1].Generation == 0) await Task.Delay(20, limit.Token);
+                    while (model.Items[1].State.Generation == 0) await Task.Delay(20, limit.Token);
                     Assert.Equal(1, list.SelectedIndex);
                     Assert.True(model.Selected!.Running);
                     await model.SendCommand.ExecuteAsync("StopGame");
                     while (model.Items[1].Running) await Task.Delay(20, limit.Token);
                     Assert.Equal("运行中", model.Selected!.Wrapper);
+                }
+                finally
+                {
+                    window.Close();
+                    model.Dispose();
+                    await connection;
+                }
+                return true;
+            }, limit.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(default);
+            folder.Delete(true);
+        }
+    }
+
+    private sealed class TestProbe : IRuntimeProbe
+    {
+        public Task<RuntimeInfo> DetectAsync(string kind, string path, CancellationToken token)
+            => Task.FromResult(new RuntimeInfo("fixture", "Java 21"));
+    }
+
+    [Fact]
+    public async Task ImportRequiresMatchingPreviewAndConsent()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var folder = Directory.CreateTempSubdirectory("Orbit UI ");
+        var root = folder.CreateSubdirectory("Existing server").FullName;
+        File.WriteAllText(Path.Combine(root, "fixture.jar"), "");
+        var platform = new LocalPlatform();
+        var plans = new WrapperPlans();
+        var node = new LocalApi(new ImportService(plans, new TestProbe(), platform), new GamePlans(), plans,
+            new ServerRegistry(Path.Combine(folder.FullName, "test.db")), platform, folder.FullName);
+        await node.InitializeAsync(limit.Token);
+        var name = $"orbit-import-{Guid.NewGuid():N}";
+        using var worker = new PipeWorker(name, node, NullLogger<PipeWorker>.Instance);
+        await worker.StartAsync(limit.Token);
+        try
+        {
+            using var session = HeadlessUnitTestSession.StartNew(typeof(DesktopTests));
+            await session.Dispatch(async () =>
+            {
+                var model = new Dashboard(new AgentClient(name)) { Root = root };
+                var window = new MainWindow { DataContext = model };
+                window.Show();
+                var connection = model.ConnectAsync();
+                try
+                {
+                    while (!model.Ready) await Task.Delay(20, limit.Token);
+                    Assert.True(model.Importing);
+                    await model.ScanCommand.ExecuteAsync(null);
+                    Assert.Contains("Java 21", model.Preview);
+                    await model.RegisterCommand.ExecuteAsync(null);
+                    Assert.Empty(model.Items);
+                    model.Reviewed = true;
+                    model.Jar = "fixture.jar";
+                    await model.RegisterCommand.ExecuteAsync(null);
+                    Assert.False(model.Scanned);
+                    await model.ScanCommand.ExecuteAsync(null);
+                    model.Reviewed = true;
+                    await model.RegisterCommand.ExecuteAsync(null);
+                    while (model.Selected == null) await Task.Delay(20, limit.Token);
+                    Assert.False(model.Importing);
+                    Assert.Equal(root, model.Selected.State.Directory);
+                    await model.SendCommand.ExecuteAsync("Start");
+                    Assert.Contains("EULA", model.Message);
+                    Assert.Single(Directory.GetFiles(root));
                 }
                 finally
                 {

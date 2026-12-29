@@ -2,7 +2,7 @@
 
 Orbit 是一款面向 Minecraft Java 版服主的服务器启动与管理工具，计划让用户在一个 Windows 桌面窗口中管理本机、家庭服务器和云主机上的多个实例。
 
-**当前为 v0.1 本地模拟原型。** 可在两个模拟实例之间切换，观察直启、MCDR 分层启停、游戏服重启和异常退出。当前不会下载服务端、启动 Java / Python、读取现有存档或开放远程端口。
+**v0.2 已接入真实的本地进程。** 可原地导入现有 Java 服务端或 MCDReforged（MCDR）目录，查看实时输出、发送命令并控制启停。下载中心和远程节点尚未接入。
 
 ## 在 Windows 上运行
 
@@ -12,9 +12,19 @@ Orbit 是一款面向 Minecraft Java 版服主的服务器启动与管理工具�
 powershell.exe -File .\eng\Start-Orbit.ps1 -DevRoot D:\Codex\OrbitDev
 ```
 
-首次启动会将桌面端与 Agent 发布到 `artifacts/local/`，以后默认复用。仅生成本地运行包可加 `-BuildOnly`。关闭窗口后 Agent 继续运行。更新运行包前先关闭桌面端，在任务管理器中确认路径后结束该模拟版 `Orbit.Agent.exe`，再加 `-Rebuild` 运行。
+首次启动会将桌面端和 Agent 发布到 `artifacts/local-v02/`，以后默认复用。仅生成运行包可加 `-BuildOnly`。更新前先在 Orbit 内正常关闭所有实例并等待进程退出，再退出桌面和空闲的对应版本 Agent，最后加 `-Rebuild` 运行。关闭桌面窗口不会停止 Agent。
 
-试用时选择「Fabric 技术服」，依次点击「仅启动 MCDR」「启动游戏服」「仅停游戏服」。此时 MCDR 应保持运行，游戏服应显示已停止。选择「关闭实例」可关闭两层模拟进程。
+## 导入和开服
+
+1. **备份并停服**。先确认没有其他启动器或脚本管理同一实例。选择「导入已有服」，直启选 JAR 所在目录，MCDR 选包含 `config.yml` 与 `permission.yml` 的外层根目录。支持指定其他配置文件名。
+2. **检查环境**。直启在多个 JAR 中指定文件名。按需指定 Java 或 MCDR 所在虚拟环境的 Python 绝对路径。留空时检测 JAVA_HOME、VIRTUAL_ENV 和 PATH。扫描会调用可信解释器查询版本，不执行服务端 JAR 或导入脚本。
+3. **核对预览**。检查工作目录、端口、解释器、handler 和启动命令。MCDR 会按原命令执行脚本、加载插件，实际 Java 取决于该命令。仅对可信目录确认。确认后写入本机 SQLite 数据库，不移动存档。停服后重新扫描同一目录可以更新启动设置。
+4. **启动**。Orbit 要求现有游戏目录中已由用户确认 `eula=true`。直启支持普通可执行 JAR，暂不解析启动脚本、参数文件或 JVM 预设。MCDR 模式可先仅启动外层，再启动、停止或重启游戏服。「关闭实例」会请求整个实例正常退出。
+5. **控制台**。Enter 发送单行命令，上下键浏览当前实例的会话历史。普通命令和 `!!` 指令都经受管进程的标准输入发送。重连可重新读取 Agent 缓存的最近 1000 行输出。
+
+MCDR 适配面向 2.13 及以上 2.x，集成测试使用 2.15.7。启动时使用本机用户目录中的临时配置副本，关闭高级控制台以兼容管道。运行期间重载配置读取副本，原配置发生变化后应完整停服并重新确认导入。游戏、插件和权限文件仍由真实服务端管理。
+
+**不要在服务端运行时结束 Agent。** 如果 Agent 意外退出，旧进程可能仍在运行。重新连接后显示「待核验」的实例禁止重复拉起。当前版本不能重新附着旧标准输入，也尚未提供中断记录的自动解除。
 
 ## 构建与测试
 
@@ -25,6 +35,8 @@ dotnet restore Orbit.slnx
 dotnet build Orbit.slnx --no-restore
 dotnet test Orbit.slnx --no-build
 ```
+
+完整集成测试需要 PATH 中有 JDK（含 `javac` 和 `jar`），并将 `ORBIT_TEST_PYTHON` 指向安装了 MCDR 的隔离 Python。未设置该变量时跳过 MCDR 进程用例。测试仅使用临时编译的命令回显 JAR，不含 Minecraft 游戏文件。
 
 分开调试时，先在一个终端运行 `dotnet run --project src/Orbit.Agent --no-build`，再在另一个终端运行 `dotnet run --project src/Orbit.Desktop --no-build`。按 Ctrl+C 可停止前台 Agent。同一用户只运行一个 Agent。
 

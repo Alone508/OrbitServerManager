@@ -17,7 +17,7 @@ if ($DevRoot) {
 
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    $output = Join-Path (Get-Location) 'artifacts\local'
+    $output = Join-Path (Get-Location) 'artifacts\local-v02'
     if ($Rebuild -or $BuildOnly -or !(Test-Path "$output\Orbit.exe") -or !(Test-Path "$output\Agent\Orbit.Agent.exe")) {
         dotnet publish src/Orbit.Desktop/Orbit.Desktop.csproj -c Release -o $output
         if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed' }

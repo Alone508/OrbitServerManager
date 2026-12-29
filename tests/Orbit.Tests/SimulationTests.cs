@@ -68,12 +68,12 @@ public sealed class SimulationTests : IDisposable
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = limit.Token;
         var name = $"orbit-test-{Guid.NewGuid():N}";
-        using var worker = new PipeWorker(name, Create(), NullLogger<PipeWorker>.Instance);
+        using var worker = new PipeWorker(name, new SimulationApi(Create()), NullLogger<PipeWorker>.Instance);
         await worker.StartAsync(token);
         try
         {
             var client = new AgentClient(name);
-            async Task<Response> Send(string op, int version = 1) =>
+            async Task<Response> Send(string op, int version = Protocol.Version) =>
                 await client.SendAsync(new Request(op, "mcdr", Guid.NewGuid(), version), token);
             await using (var watch = client.WatchAsync(token).GetAsyncEnumerator())
             {

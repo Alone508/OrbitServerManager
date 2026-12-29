@@ -1,0 +1,250 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Orbit.Agent;
+using Orbit.Application;
+using Orbit.Client;
+using Orbit.Contracts;
+using Orbit.Core;
+using Orbit.Infrastructure;
+using Orbit.MCDR;
+using Orbit.Minecraft;
+using Orbit.Platform;
+using System.Diagnostics;
+using Xunit;
+
+namespace Orbit.Tests;
+
+public sealed class LocalServerTests : IDisposable
+{
+    private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("Orbit 本地 ");
+    private readonly LocalPlatform platform = new();
+    private readonly WrapperPlans wrapper = new();
+    private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
+    private CancellationToken Token => timeout.Token;
+    private ImportService Imports => new(wrapper, platform, platform);
+    private string Root => temp.FullName;
+    public void Dispose()
+    {
+        timeout.Dispose();
+        temp.Delete(true);
+    }
+
+    private async Task<LocalApi> Node()
+    {
+        var node = new LocalApi(Imports, new GamePlans(), wrapper,
+            new ServerRegistry(Path.Combine(Root, "registry.db")), platform, Root);
+        await node.InitializeAsync(Token);
+        return node;
+    }
+
+    [Fact]
+    public void ReadOnlyScanRejectsAmbiguousAndEscapingPaths()
+    {
+        File.WriteAllText(Path.Combine(Root, "a.jar"), "");
+        File.WriteAllText(Path.Combine(Root, "b.jar"), "");
+        Assert.Throws<InvalidDataException>(() => Imports.Inspect(new(Root)));
+        Assert.Throws<InvalidDataException>(() => Imports.Inspect(new(Root, "../other.jar")));
+        var valid = Imports.Inspect(new(Root, "b.jar"));
+        Assert.Contains("EULA", Imports.Check(valid));
+        Assert.Equal(2, Directory.GetFiles(Root).Length);
+        File.WriteAllText(Path.Combine(Root, "permission.yml"), "");
+        var cfg = Path.Combine(Root, "config.yml");
+        File.WriteAllText(cfg, "working_directory: ..\nstart_command: run.bat");
+        Assert.Throws<InvalidDataException>(() => Imports.Inspect(new(Root)));
+        File.WriteAllText(cfg, "disable_console_thread: true");
+        Assert.Throws<InvalidDataException>(() => Imports.Inspect(new(Root)));
+        File.WriteAllText(cfg, "working_directory: .\nstart_command: run.bat\nhandler: custom");
+        var profile = Imports.Inspect(new(Root));
+        Assert.Equal("custom", profile.Handler);
+        File.AppendAllText(cfg, "\n# changed");
+        Assert.Throws<InvalidDataException>(() => wrapper.Start(profile, false, Root));
+        Assert.False(File.Exists(Path.Combine(Root, "instance.json")));
+    }
+
+    [Fact]
+    public void PlayerChatDoesNotSignalReadiness()
+    {
+        Assert.False(new GamePlans().Ready("[12:00:00] [Server thread/INFO]: <Eve> Done (1s)!"));
+        Assert.Equal(Signal.None, wrapper.Parse("[Server] [12:00:00] [Server thread/INFO]: <Eve> Server stopped"));
+        Assert.Equal(Signal.Spawned, wrapper.Parse("[MCDR] [12:00:00] [MainThread/INFO]: 服务端正在以 PID 100 运行中"));
+    }
+
+    private async Task RunTool(string file, string folder, params string[] args)
+    {
+        var start = new ProcessStartInfo(file) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var tool = Process.Start(start)!;
+        await tool.WaitForExitAsync(Token);
+        Assert.Equal(0, tool.ExitCode);
+    }
+
+    [Fact, Trait("Category", "Runtime")]
+    public Task DirectJarLifecycle() => RealPipeAndChildProcess(false);
+
+    public sealed class McdrFactAttribute : FactAttribute
+    {
+        public McdrFactAttribute()
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ORBIT_TEST_PYTHON")))
+                Skip = "Set ORBIT_TEST_PYTHON to the Python executable in an isolated MCDR venv";
+        }
+    }
+
+    [McdrFact, Trait("Category", "Runtime")]
+    public Task ManagedJarLifecycle() => RealPipeAndChildProcess(true);
+
+    private async Task RealPipeAndChildProcess(bool managed)
+    {
+        var python = Environment.GetEnvironmentVariable("ORBIT_TEST_PYTHON") ?? "";
+        var root = Directory.CreateDirectory(Path.Combine(Root, "已有 服务器")).FullName;
+        var folder = managed ? Directory.CreateDirectory(Path.Combine(root, "后端 game")).FullName : root;
+        var config = Path.Combine(root, "config.yml");
+        if (managed)
+        {
+            Assert.True(File.Exists(python), "Set ORBIT_TEST_PYTHON to an isolated MCDR interpreter");
+            await RunTool(python, root, "-m", "mcdreforged", "init");
+            File.WriteAllText(config, """
+                language: en_us
+                working_directory: 后端 game
+                start_command: [java, -Dfile.encoding=UTF-8, -Dstdout.encoding=UTF-8, -Dstderr.encoding=UTF-8, -jar, fixture.jar]
+                handler: vanilla_handler
+                check_update: false
+                telemetry: false
+                advanced_console: true
+                """);
+        }
+        var original = managed ? File.ReadAllText(config) : "";
+        // Generated fixture only. No Minecraft software or existing world is used.
+        File.WriteAllText(Path.Combine(folder, "eula.txt"), "eula=true");
+        File.WriteAllText(Path.Combine(folder, "server.properties"), "server-port=48217");
+        File.WriteAllText(Path.Combine(folder, "Fixture.java"), """
+            import java.io.*;
+            public class Fixture {
+                public static void main(String[] args) throws Exception {
+                    System.out.println("[12:00:00] [Server thread/INFO]: Done (1.01s)! For help, type \"help\"");
+                    BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
+                    String s;
+                    while ((s=r.readLine())!=null && !s.equals("stop")) {
+                        if (s.equals("crash")) System.exit(4);
+                        System.out.println("echo:" + s);
+                        System.err.println("err:" + s);
+                    }
+                }
+            }
+            """);
+        await RunTool("javac", folder, "Fixture.java");
+        await RunTool("jar", folder, "--create", "--file", "fixture.jar", "--main-class", "Fixture", "Fixture.class");
+
+        var api = await Node();
+        var pipe = $"orbit-live-{Guid.NewGuid():N}";
+        using var worker = new PipeWorker(pipe, api, NullLogger<PipeWorker>.Instance);
+        await worker.StartAsync(Token);
+        var client = new AgentClient(pipe);
+        var preview = await client.SendAsync(new Request("Preview", Import: new(root, Python: python)), Token);
+        Assert.Null(preview.Error);
+        var reg = await client.SendAsync(new Request("Import", RequestId: Guid.NewGuid(), Text: preview.Ticket), Token);
+        Assert.Null(reg.Error);
+        var id = Assert.Single(reg.Instances).Id;
+        Assert.NotNull((await client.SendAsync(new Request("Import", RequestId: Guid.NewGuid(), Text: preview.Ticket), Token)).Error);
+        Assert.Single((await (await Node()).ReadAsync(Token)).Instances);
+
+        async Task<Response> Send(string op, string? text = null) =>
+            await client.SendAsync(new Request(op, id, Guid.NewGuid(), Text: text), Token);
+        async Task<LogEntry[]> ReadLogs()
+        {
+            var list = new List<LogEntry>();
+            while (true)
+            {
+                var chunk = (await client.SendAsync(new Request("Logs", id, Cursor: list.LastOrDefault()?.Sequence ?? 0), Token)).Logs!;
+                list.AddRange(chunk);
+                if (chunk.Length < 40) return list.ToArray();
+            }
+        }
+        async Task Wait(Func<InstanceView,bool> predicate)
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (predicate((await api.ReadAsync(Token)).Instances.Single())) return;
+                await Task.Delay(100, Token);
+            }
+            Assert.Fail($"{(await api.ReadAsync(Token)).Instances.Single()}\n" +
+                string.Join("\n", (await ReadLogs()).Select(x => x.Text).TakeLast(15)));
+        }
+        try
+        {
+            if (managed)
+            {
+                Assert.Null((await Send("StartWrapper")).Error);
+                await Wait(x => x.Wrapper == "Running" && x.Game == "Off");
+            }
+            var start = new Request("Start", id, Guid.NewGuid());
+            Assert.Null((await client.SendAsync(start, Token)).Error);
+            Assert.Null((await client.SendAsync(start, Token)).Error);
+            await Wait(x => x.Game == "Running");
+            await using (var stream = new AgentClient(pipe).WatchAsync(Token).GetAsyncEnumerator())
+            {
+                Assert.True(await stream.MoveNextAsync());
+                Assert.Equal(1, stream.Current.Instances.Single().Generation);
+            }
+            Assert.NotNull((await Send("Console", "say hi\nstop")).Error);
+            Assert.Null((await Send("Console", "say 测试")).Error);
+            for (int i = 0; i < 40; i++)
+            {
+                if ((await ReadLogs())
+                    .Any(x => x.Text.Contains("echo:say 测试"))) break;
+                await Task.Delay(50, Token);
+            }
+            var logs = (await ReadLogs());
+            Assert.True(logs.Any(x => x.Text.Contains("echo:say 测试")), string.Join("\n", logs.TakeLast(8)));
+            Assert.Null((await Send("RestartGame")).Error);
+            await Wait(x => x.Game == "Running" && x.Generation == 2);
+            if (managed)
+            {
+                Assert.Null((await Send("RestartInstance")).Error);
+                await Wait(x => x.Game == "Running" && x.Generation == 3);
+                Assert.Null((await Send("StopGame")).Error);
+                await Wait(x => x.Game == "Off" && x.Wrapper == "Running");
+            }
+            else
+            {
+                await Send("Console", "crash");
+                await Wait(x => x.Game == "Failed" && x.Pid == null);
+                Assert.Null((await Send("Start")).Error);
+                await Wait(x => x.Game == "Running");
+            }
+            Assert.Null((await Send("Shutdown")).Error);
+            await Wait(x => x.Pid == null && x.Game == "Off");
+            if (managed) Assert.Equal(original, File.ReadAllText(config));
+            await api.WaitForExitCleanupAsync();
+            var restored = await Node();
+            var again = await restored.HandleAsync(new("Preview", Import: new(root, Python: python)), Token);
+            Assert.Null(again.Error);
+            Assert.Contains("已注册目录", again.Preview);
+            Assert.Null((await restored.HandleAsync(new("Import", RequestId: Guid.NewGuid(), Text: again.Ticket), Token)).Error);
+            Assert.Single((await restored.ReadAsync(Token)).Instances);
+            File.WriteAllText(Path.Combine(folder, "server.properties"), "server-port=48218");
+            Assert.Contains("配置已变更", (await restored.HandleAsync(new("Start", id, Guid.NewGuid()), Token)).Error);
+            if (managed)
+            {
+                var store = new ServerRegistry(Path.Combine(Root, "registry.db"));
+                var saved = Assert.Single(await store.ReadAsync(Token)).Profile;
+                Assert.Equal("", saved.Entry);
+                await store.SaveAsync(saved, true, Token);
+                var interrupted = await Node();
+                Assert.Equal("Unknown", (await interrupted.ReadAsync(Token)).Instances.Single().Game);
+                Assert.Contains("归属未知", (await interrupted.HandleAsync(new("Start", id, Guid.NewGuid()), Token)).Error);
+            }
+        }
+        finally
+        {
+            if ((await api.ReadAsync(default)).Instances.Single().Pid is int pid)
+            {
+                using var process = Process.GetProcessById(pid);
+                try { await Send("Shutdown"); } catch (Exception) when (Token.IsCancellationRequested) { }
+                if (!process.WaitForExit(5000)) process.Kill(true);
+                await process.WaitForExitAsync();
+            }
+            await worker.StopAsync(default);
+            await api.WaitForExitCleanupAsync();
+        }
+    }
+}

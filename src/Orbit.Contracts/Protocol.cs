@@ -3,15 +3,20 @@ using System.Text.Json;
 
 namespace Orbit.Contracts;
 
-public record Request(string Operation, string InstanceId = "", Guid RequestId = default, int Version = 1);
-public record InstanceView(string Id, string Name, string Mode, string Wrapper, string Game, long Generation);
-public record Response(long Revision, InstanceView[] Instances, string? Error = null, int Version = 1);
+public record Request(string Operation, string InstanceId = "", Guid RequestId = default, int Version = Protocol.Version,
+    ImportForm? Import = null, string? Text = null, long Cursor = 0);
+public record ImportForm(string Root, string Jar = "", string Java = "", string Python = "",
+    string Config = "config.yml", string Permission = "permission.yml", string Encoding = "utf-8");
+public record LogEntry(long Sequence, string Source, string Text);
+public record InstanceView(string Id, string Name, string Mode, string Wrapper, string Game, long Generation, string? Directory = null, int? Pid = null);
+public record Response(long Revision, InstanceView[] Instances, string? Error = null, int Version = Protocol.Version,
+    string? Preview = null, string? Ticket = null, LogEntry[]? Logs = null);
 
 public static class Protocol
 {
-    public const int Version = 1;
-    public static string PipeName => $"orbit-v1-{Environment.UserName}";
-    private const int MaxBytes = 65536;
+    public const int Version = 2;
+    public static string PipeName => $"orbit-v2-{Environment.UserName}";
+    private const int MaxBytes = 2 * 1024 * 1024;
 
     public static async Task WriteAsync<T>(Stream stream, T value, CancellationToken token)
     {

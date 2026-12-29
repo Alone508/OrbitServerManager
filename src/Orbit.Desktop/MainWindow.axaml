@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:Orbit.Desktop" x:Class="Orbit.Desktop.MainWindow"
         x:DataType="local:Dashboard" Title="Orbit Server Manager"
-        Width="1060" Height="690" MinWidth="860" MinHeight="600"
+        Width="1120" Height="800" MinWidth="960" MinHeight="710"
         WindowStartupLocation="CenterScreen">
   <Grid ColumnDefinitions="216,*">
     <Border Background="#10192D" Padding="20,32">
@@ -19,8 +19,9 @@
         </StackPanel>
         <TextBlock Grid.Row="1" Text="SERVER MANAGER" Foreground="#A1B3DA" LetterSpacing="2" FontSize="11" Margin="4,8,0,38"/>
         <StackPanel Grid.Row="2" Spacing="10">
-          <TextBlock Text="本机模拟实例" Foreground="#A1B3DA" Margin="4,0,0,6"/>
-          <ListBox ItemsSource="{Binding Items}" SelectedIndex="{Binding Index, Mode=TwoWay}"
+          <TextBlock Text="本地实例" Foreground="#A1B3DA" Margin="4,0,0,6"/>
+          <Button Content="＋  导入已有服" Click="Import" Background="#385EDB" Foreground="White"/>
+          <ListBox x:Name="Instances" MaxHeight="330" ItemsSource="{Binding Items}" SelectedIndex="{Binding Index, Mode=TwoWay}"
                    Background="Transparent" Foreground="White">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="local:Card">
@@ -38,53 +39,97 @@
         </StackPanel>
       </Grid>
     </Border>
-    <ScrollViewer Grid.Column="1" Background="#14789BCE">
-      <StackPanel Margin="32" Spacing="18">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="实例概览" FontSize="28" FontWeight="SemiBold"/>
-          <Border Grid.Column="1" Background="#246C93FA" CornerRadius="16" Padding="14,6">
-            <TextBlock Text="v0.1  /  模拟环境" VerticalAlignment="Center"/>
-          </Border>
-        </Grid>
-        <TextBlock Classes="caption" Text="仅模拟进程状态，不会启动 Java、Python 或真实游戏服。"/>
-        <Border Classes="panel">
-          <StackPanel Spacing="18">
-            <TextBlock Text="{Binding Selected.Name}" FontWeight="SemiBold" FontSize="22"/>
-            <Grid ColumnDefinitions="*,*,*">
-              <StackPanel Spacing="8">
-                <TextBlock Classes="caption" Text="游戏服"/>
-                <TextBlock Text="{Binding Selected.Game}" FontSize="19"/>
-              </StackPanel>
-              <StackPanel Grid.Column="1" Spacing="8">
-                <TextBlock Classes="caption" Text="MCDR"/>
-                <TextBlock Text="{Binding Selected.Wrapper}" FontSize="19"/>
-              </StackPanel>
-              <StackPanel Grid.Column="2" Spacing="8">
-                <TextBlock Classes="caption" Text="游戏进程代次"/>
-                <TextBlock Text="{Binding Selected.Generation}" FontSize="19"/>
-              </StackPanel>
-            </Grid>
-            <StackPanel IsEnabled="{Binding Ready}" Spacing="10">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="启动游戏服" Command="{Binding SendCommand}" CommandParameter="Start"
-                        IsEnabled="{Binding Selected.CanStart}" Background="#385EDB" Foreground="White"/>
-                <Button Content="重启游戏服" Command="{Binding SendCommand}" CommandParameter="RestartGame" IsEnabled="{Binding Selected.Running}"/>
-                <Button Content="关闭实例" Command="{Binding SendCommand}" CommandParameter="Shutdown" IsEnabled="{Binding Selected.Active}"/>
-                <Button Content="模拟崩溃" Command="{Binding SendCommand}" CommandParameter="CrashGame" IsEnabled="{Binding Selected.Running}"/>
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Selected.Managed}">
-                <Button Content="仅启动 MCDR" IsEnabled="{Binding Selected.Offline}" Command="{Binding SendCommand}" CommandParameter="StartWrapper"/>
-                <Button Content="仅停游戏服" IsEnabled="{Binding Selected.Running}" Command="{Binding SendCommand}" CommandParameter="StopGame"/>
-              </StackPanel>
+    <Grid Grid.Column="1" Margin="26" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="14"
+          IsVisible="{Binding !Importing}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding Selected.Name}" FontSize="26" FontWeight="SemiBold"/>
+          <TextBlock Classes="caption" Text="{Binding Selected.State.Directory}" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <TextBlock Grid.Column="1" Classes="caption" Text="v0.2   /   本机" VerticalAlignment="Center"/>
+      </Grid>
+      <Border Grid.Row="1" Classes="panel">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,*,*">
+            <StackPanel Spacing="5">
+              <TextBlock Classes="caption" Text="游戏服"/>
+              <TextBlock Text="{Binding Selected.Game}" FontSize="18"/>
             </StackPanel>
-          </StackPanel>
-        </Border>
+            <StackPanel Grid.Column="1" Spacing="5">
+              <TextBlock Classes="caption" Text="MCDR"/>
+              <TextBlock Text="{Binding Selected.Wrapper}" FontSize="18"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="5">
+              <TextBlock Classes="caption" Text="受管进程 / 游戏代次"/>
+              <TextBlock Text="{Binding Selected.Process}" FontSize="16"/>
+            </StackPanel>
+          </Grid>
+          <WrapPanel IsEnabled="{Binding Ready}">
+            <Button Content="启动游戏服" Command="{Binding SendCommand}" CommandParameter="Start"
+                    IsEnabled="{Binding Selected.CanStart}" Background="#385EDB" Foreground="White" Margin="0,3,6,3"/>
+            <Button Content="重启游戏服" Command="{Binding SendCommand}" CommandParameter="RestartGame" IsEnabled="{Binding Selected.Running}" Margin="0,3,6,3"/>
+            <Button Content="仅启动 MCDR" IsVisible="{Binding Selected.Managed}" IsEnabled="{Binding Selected.Offline}" Command="{Binding SendCommand}" CommandParameter="StartWrapper" Margin="0,3,6,3"/>
+            <Button Content="仅停游戏服" IsVisible="{Binding Selected.Managed}" IsEnabled="{Binding Selected.Running}" Command="{Binding SendCommand}" CommandParameter="StopGame" Margin="0,3,6,3"/>
+            <Button Content="重启整个实例" IsVisible="{Binding Selected.Managed}" IsEnabled="{Binding Selected.Running}" Command="{Binding SendCommand}" CommandParameter="RestartInstance" Margin="0,3,6,3"/>
+            <Button Content="关闭实例" Command="{Binding SendCommand}" CommandParameter="Shutdown" IsEnabled="{Binding Selected.Active}" Margin="0,3,6,3"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+      <Border Grid.Row="2" Background="#10192D" CornerRadius="14" Padding="16">
+        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+          <TextBlock Text="实时控制台" Foreground="#C3D7FF" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <CheckBox Content="自动滚动" IsChecked="{Binding Follow}" Foreground="#C3D7FF" HorizontalAlignment="Right"/>
+          <ListBox Grid.Row="1" x:Name="ConsoleLines" ItemsSource="{Binding Output}" Background="Transparent" Padding="0">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem"><Setter Property="Padding" Value="2"/><Setter Property="MinHeight" Value="0"/></Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <SelectableTextBlock Text="{Binding}" FontFamily="Consolas" Foreground="#D6E4FF" TextWrapping="Wrap" FontSize="13"/>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+      <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="10" IsEnabled="{Binding Ready}">
+        <TextBox Text="{Binding Input}" KeyDown="CommandKey" MaxLength="2048" IsEnabled="{Binding Selected.Active}"
+                 PlaceholderText="输入游戏服或 MCDR 命令，按 Enter 发送，↑ ↓ 查看历史"/>
+        <Button Grid.Column="1" Content="发送" Command="{Binding SendCommand}" CommandParameter="Console" IsEnabled="{Binding Selected.Active}"/>
+      </Grid>
+      <TextBlock Grid.Row="4" Text="{Binding Message}" TextWrapping="Wrap" Classes="caption"/>
+    </Grid>
+    <ScrollViewer Grid.Column="1" IsVisible="{Binding Importing}">
+      <StackPanel Margin="28" Spacing="14">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="导入已有服务器" FontSize="26" FontWeight="SemiBold"/>
+          <Button Grid.Column="1" Content="返回实例" IsVisible="{Binding HasItems}" Click="Back"/>
+        </Grid>
+        <TextBlock Text="选择直启 JAR 所在目录或 MCDR 根目录。原地注册不会移动文件，也不会启动游戏。" TextWrapping="Wrap"/>
         <Border Classes="panel">
           <StackPanel Spacing="12">
-            <TextBlock Text="最近活动" FontSize="17" FontWeight="SemiBold"/>
-            <ItemsControl ItemsSource="{Binding Activity}"/>
+            <TextBlock Text="服务端目录"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding Root}" PlaceholderText="目录绝对路径"/>
+              <Button Grid.Column="1" Content="浏览…" Click="Browse"/>
+            </Grid>
+            <TextBox Text="{Binding Jar}" PlaceholderText="直启 JAR 文件名（多个 JAR 时必填）"/>
+            <TextBlock Text="运行环境" Margin="0,6,0,0"/>
+            <TextBox Text="{Binding Java}" PlaceholderText="直启 Java 解释器绝对路径，留空自动探测"/>
+            <TextBox Text="{Binding Python}" PlaceholderText="MCDR Python 解释器绝对路径，支持 venv，留空自动探测"/>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+              <TextBox Text="{Binding Config}" PlaceholderText="MCDR 配置文件"/>
+              <TextBox Grid.Column="1" Text="{Binding Permission}" PlaceholderText="权限文件"/>
+            </Grid>
+            <CheckBox Content="直启使用 GBK 编码（默认 UTF-8）" IsChecked="{Binding Gbk}"/>
+            <TextBlock Text="扫描会运行所选解释器的版本命令，请仅指定可信程序。MCDR 内层的 Java 和编码由原配置决定。" Classes="caption" TextWrapping="Wrap"/>
+            <Button Content="扫描并预览" Command="{Binding ScanCommand}" IsEnabled="{Binding Ready}" Background="#385EDB" Foreground="White"/>
           </StackPanel>
         </Border>
+        <SelectableTextBlock Text="{Binding Preview}" TextWrapping="Wrap"/>
+        <StackPanel Spacing="10" IsVisible="{Binding Scanned}">
+          <CheckBox IsChecked="{Binding Reviewed}" Content="我信任此实例及其启动命令、插件和脚本，已确认没有其他管理程序接管。"/>
+          <Button Content="确认原地导入" IsEnabled="{Binding Reviewed}" Command="{Binding RegisterCommand}" Background="#385EDB" Foreground="White"/>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </Grid>

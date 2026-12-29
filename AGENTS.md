@@ -1,6 +1,6 @@
 # Orbit Server Manager 开发指南
 
-适用于整个仓库。开始任务前阅读 [DESIGN.md](DESIGN.md) 的相关章节。默认使用简体中文沟通和撰写项目文档，代码标识符使用英文。当前为 v0.1 本机模拟原型，尚未接入真实游戏服或远程管理。仅处理文档任务时不要顺带生成项目或安装依赖。
+适用于整个仓库。开始任务前阅读 [DESIGN.md](DESIGN.md) 的相关章节。默认使用简体中文沟通和撰写项目文档，代码标识符使用英文。当前为 v0.2 本机进程管理阶段。生产 Agent 会执行真实的 Java 和 MCDR 进程，模拟器仅用于回归测试。远程管理尚未接入。仅处理文档任务时不要顺带生成项目或安装依赖。
 
 ## 产品与模块命名
 
@@ -53,6 +53,13 @@ $env:DOTNET_CLI_HOME = 'D:\Codex\OrbitDev\home'
 $env:NUGET_PACKAGES = 'D:\Codex\OrbitDev\packages'
 $env:NUGET_HTTP_CACHE_PATH = 'D:\Codex\OrbitDev\http'
 ```
+
+## v0.2 运行与测试
+
+- 使用 v2 管道、`%LOCALAPPDATA%\Orbit\Local` 和 `artifacts/local-v02/`，不要停止其他版本的 Agent。桌面断开不会结束进程。中断标记未经核验不可清除。
+- 在本机 PowerShell 设置 `$env:ORBIT_TEST_PYTHON = 'D:\Codex\OrbitDev\mcdr-test\Scripts\python.exe'` 以运行 MCDR 集成测试。其他环境需指向安装了 MCDR 的隔离解释器。JDK 工具需位于 PATH，测试自行编译临时 JAR。未提供测试 Python 时记录跳过项。
+- 仅对已确认可信的解释器执行版本探测。禁止在扫描中执行导入的服务端启动命令。修改 MCDR 配置解析时验证原文件保持不变，禁止把原始启动命令或用户控制台输出写入普通日志。
+- Windows 发布验证可使用 `powershell.exe -File .\eng\Start-Orbit.ps1 -DevRoot D:\Codex\OrbitDev -BuildOnly`，发布前确认目标目录未被运行中的 v0.2 占用。
 
 ## 变更与验证
 
