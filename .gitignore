@@ -1,0 +1,65 @@
+# .NET 构建、发布与测试输出
+[Bb]in/
+[Oo]bj/
+/artifacts/
+/publish/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage.cobertura.xml
+*.nupkg
+*.snupkg
+
+# Visual Studio、Rider 和本机编辑器状态
+.vs/
+.idea/
+*.user
+*.suo
+*.rsuser
+*.sln.docstates
+*.DotSettings.user
+.vscode/*.local.json
+Thumbs.db
+[Dd]esktop.ini
+.DS_Store
+
+# Orbit 便携版运行目录（仅仓库根目录，保留源码和测试中的同名目录）
+/Data/
+/Instances/
+/Runtimes/
+/Cache/
+/Backups/
+/Logs/
+
+# 本地数据库、日志和崩溃转储
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite*-shm
+*.sqlite*-wal
+*.log
+*.dmp
+
+# MCDR / Orbit Bridge 的 Python 环境和缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 本机配置、凭据和私钥
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.*.Local.json
+*.pfx
+*.p12
+*.key
+*.pem
