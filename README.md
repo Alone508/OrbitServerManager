@@ -12,7 +12,9 @@ Orbit 是一款面向 Minecraft Java 版服主的服务器启动与管理工具�
 powershell.exe -File .\eng\Start-Orbit.ps1 -DevRoot D:\Codex\OrbitDev
 ```
 
-首次启动会将桌面端和 Agent 发布到 `artifacts/local-v02/`，以后默认复用。仅生成运行包可加 `-BuildOnly`。更新前先在 Orbit 内正常关闭所有实例并等待进程退出，再退出桌面和空闲的对应版本 Agent，最后加 `-Rebuild` 运行。关闭桌面窗口不会停止 Agent。
+首次启动会将桌面端和 Agent 发布到 `artifacts/local-v021/`，以后默认复用。仅生成运行包可加 `-BuildOnly`。更新前先在 Orbit 内正常关闭所有实例并等待进程退出，再退出桌面和空闲的对应版本 Agent，最后加 `-Rebuild` 运行。关闭桌面窗口不会停止 Agent。
+
+**从 0.2.0 升级时**，请注意两个补丁版本共用 v2 管道和实例库。启动 0.2.1 前请先正常关闭已有实例，等待存档完成，再退出空闲的旧版 Agent。仅关闭桌面窗口会让新界面继续连接旧后台。
 
 ## 导入和开服
 

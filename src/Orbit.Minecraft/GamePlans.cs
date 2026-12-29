@@ -15,7 +15,7 @@ public sealed class GamePlans : IGamePlans
         ], profile.Options.Encoding);
 
     private static readonly Regex Done = new(
-        @"^(?:\[Server\]\s*)?(?:\[[\d:., -]+\]\s*)?\[(?:Server thread/INFO|INFO)\](?:\s*\[[^\]]+\])?:?\s*Done \([\d.,]+s\)!",
+        @"^(?:\[Server\]\s*)?(?:\[[\d:., -]+\]\s*)?\[(?:Server thread/INFO|(?:\d{2}:\d{2}:\d{2} )?INFO)\](?:\s*\[[^\]]+\])?:?\s*Done \([\d.,]+s\)!",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     public bool Ready(string line) => Done.IsMatch(line);
 }

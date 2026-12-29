@@ -10,6 +10,7 @@ namespace Orbit.Desktop;
 public record Card(InstanceView State)
 {
     public string Name => State.Name;
+    public override string ToString() => $"{Name} · {Mode} · {Game}";
     public bool Managed => State.Mode == "Mcdr";
     public string Mode => Managed ? "MCDR 托管" : "Java 直启";
     public bool Running => State.Game == "Running";
@@ -54,10 +55,12 @@ public partial class Dashboard : ObservableObject, IDisposable
     private readonly List<string> history = [];
     private int historyIndex;
 
+    private string draft = "";
     public void History(int delta)
     {
+        if (historyIndex == history.Count) draft = Input;
         historyIndex = Math.Clamp(historyIndex + delta, 0, history.Count);
-        Input = historyIndex == history.Count ? "" : history[historyIndex];
+        Input = historyIndex == history.Count ? draft : history[historyIndex];
     }
 
     private void Apply(Response snapshot)
@@ -140,19 +143,27 @@ public partial class Dashboard : ObservableObject, IDisposable
         selectionVersion++;
         Output.Clear();
         Input = "";
+        draft = "";
         history.Clear();
         historyIndex = 0;
+    }
+
+    partial void OnFollowChanged(bool value)
+    {
+        if (value) ScrollRequested?.Invoke();
     }
 
     private async Task ReadConsoleAsync(CancellationToken token)
     {
         string? active = null;
         long cursor = 0, selection = -1;
+        bool catchingUp = false;
         while (!token.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(250, token);
+                await Task.Delay(catchingUp ? 15 : 250, token);
+                catchingUp = false;
                 var id = Selected?.State.Id;
                 if (active != id || selection != selectionVersion)
                 {
@@ -166,10 +177,15 @@ public partial class Dashboard : ObservableObject, IDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(4));
                 var response = await client.SendAsync(new Request("Logs", id, Cursor: cursor), timeout.Token);
                 if (selection != selectionVersion || Selected?.State.Id != id || response.Logs is not { Length: > 0 } logs) continue;
+                catchingUp = logs.Length == 40;
                 if (logs[0].Sequence != cursor + 1) Output.Add("··· 较早输出已过期 ···");
                 foreach (var line in logs)
                 {
-                    Output.Add($"[{line.Source}] {line.Text}");
+                    Output.Add(line.Source switch
+                    {
+                        "stdout" or "MCDR" => line.Text,
+                        _ => $"[{line.Source}] {line.Text}"
+                    });
                     cursor = line.Sequence;
                 }
                 while (Output.Count > 1000) Output.RemoveAt(0);

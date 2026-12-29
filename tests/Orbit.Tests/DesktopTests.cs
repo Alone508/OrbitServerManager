@@ -32,7 +32,7 @@ public class DesktopTests
             model.Items.Add(new(new("mcdr", "Managed", "Mcdr", "Running", "Running", 1)));
             model.Index = 0;
             model.Ready = true;
-            var window = new MainWindow { DataContext = model };
+            var window = new MainWindow { DataContext = model, Width = 860, Height = 600 };
             window.Show();
             try
             {
@@ -43,6 +43,9 @@ public class DesktopTests
                 Assert.Equal("Managed", model.Selected?.Name);
                 Assert.True(stop.IsEffectivelyVisible);
                 Assert.True(stop.IsEffectivelyEnabled);
+                window.UpdateLayout();
+                Assert.True(window.GetVisualDescendants().OfType<ListBox>()
+                    .Single(x => x.Name == "ConsoleLines").Bounds.Height > 80);
             }
             finally { window.Close(); }
         }, default);

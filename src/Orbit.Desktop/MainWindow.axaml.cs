@@ -38,7 +38,11 @@ public partial class MainWindow : Window
     private void CommandKey(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && Model.SendCommand.CanExecute("Console")) Model.SendCommand.Execute("Console");
-        else if (e.Key is Key.Up or Key.Down) Model.History(e.Key == Key.Up ? -1 : 1);
+        else if (e.Key is Key.Up or Key.Down && sender is TextBox input)
+        {
+            Model.History(e.Key == Key.Up ? -1 : 1);
+            input.CaretIndex = Model.Input.Length;
+        }
         else return;
         e.Handled = true;
     }

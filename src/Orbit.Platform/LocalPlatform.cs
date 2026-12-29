@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using Orbit.Application;
@@ -9,8 +11,20 @@ namespace Orbit.Platform;
 
 public sealed class LocalPlatform : ILocalPlatform, IRuntimeProbe
 {
-    public bool PortBusy(int port) => IPGlobalProperties.GetIPGlobalProperties()
-        .GetActiveTcpListeners().Any(x => x.Port == port);
+    public bool PortBusy(int port)
+    {
+        if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(x => x.Port == port))
+            return true;
+        // A port reserved by Windows or bound but not yet listening won't appear above.
+        if (!OperatingSystem.IsWindows()) return false;
+        using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { ExclusiveAddressUse = true };
+        try
+        {
+            probe.Bind(new IPEndPoint(IPAddress.Loopback, port));
+            return false;
+        }
+        catch (SocketException) { return true; }
+    }
 
     public IChild Start(Launch launch, Action<string, bool> output) => new Child(launch, output);
 

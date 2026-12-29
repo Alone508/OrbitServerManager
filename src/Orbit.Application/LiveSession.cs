@@ -16,6 +16,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
     private string wrapper = interrupted && profile.Mode == Mode.Mcdr ? "Unknown" : "Off";
     private long generation, sequence;
     private bool restarting, closing, innerRestart;
+    private bool awaitingReady;
     private bool Managed => Profile.Mode == Mode.Mcdr;
     public ServerProfile Profile { get; private set; } = profile;
     private long transition;
@@ -93,17 +94,20 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
                     {
                         wrapper = "Running";
                         game = "Starting";
+                        awaitingReady = true;
                         innerRestart = false;
                     }
                     break;
                 case Signal.Stopped:
                 case Signal.Failed:
                     if (game != "Failed") game = innerRestart ? "Starting" :
-                        signal == Signal.Failed ? "Failed" : "Off";
+                        signal == Signal.Failed || (awaitingReady && !closing) ? "Failed" : "Off";
+                    awaitingReady = false;
                     break;
             }
             if ((game is "Starting" or "Unknown") && !innerRestart && !closing && gamePlans.Ready(clean))
             {
+                awaitingReady = false;
                 game = "Running";
                 generation++;
                 if (Managed) wrapper = "Running";
@@ -144,6 +148,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
                     {
                         case "Start" when Managed && stopped && wrapper == "Running":
                             ValidateLaunch();
+                            awaitingReady = true;
                             game = "Starting";
                             break;
                         case "StopGame" when Managed && game == "Running":
@@ -193,6 +198,7 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
         {
             wrapper = Managed ? "Starting" : "Off";
             game = wrapperOnly ? "Off" : "Starting";
+            awaitingReady = !wrapperOnly;
             closing = restarting = innerRestart = false;
         }
         try
@@ -233,7 +239,12 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
             {
                 child = null;
                 bool uncertain = Managed && (game is "Running" or "Stopping" or "Unknown") && (!closing || code != 0);
-                game = uncertain ? "Unknown" : code == 0 && (closing || game != "Failed") ? "Off" : "Failed";
+                // Vanilla can return zero after a fatal bootstrap error, including a failed bind.
+                var failedBeforeReady = awaitingReady && !closing;
+                if (failedBeforeReady)
+                    Log("Orbit", "服务端在就绪前退出，请检查端口、Java 版本和上方错误。");
+                game = uncertain ? "Unknown" : code != 0 || failedBeforeReady || (game == "Failed" && !closing)
+                    ? "Failed" : "Off";
                 wrapper = Managed && code != 0 ? "Failed" : "Off";
             }
             process.Dispose();

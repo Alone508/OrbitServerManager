@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:Orbit.Desktop" x:Class="Orbit.Desktop.MainWindow"
         x:DataType="local:Dashboard" Title="Orbit Server Manager"
-        Width="1120" Height="800" MinWidth="960" MinHeight="710"
+        Width="1120" Height="800" MinWidth="860" MinHeight="600"
         WindowStartupLocation="CenterScreen">
   <Grid ColumnDefinitions="216,*">
     <Border Background="#10192D" Padding="20,32">
@@ -18,21 +18,21 @@
           <TextBlock Text="Orbit" Foreground="White" FontSize="28" FontWeight="Bold"/>
         </StackPanel>
         <TextBlock Grid.Row="1" Text="SERVER MANAGER" Foreground="#A1B3DA" LetterSpacing="2" FontSize="11" Margin="4,8,0,38"/>
-        <StackPanel Grid.Row="2" Spacing="10">
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*" RowSpacing="10">
           <TextBlock Text="本地实例" Foreground="#A1B3DA" Margin="4,0,0,6"/>
-          <Button Content="＋  导入已有服" Click="Import" Background="#385EDB" Foreground="White"/>
-          <ListBox x:Name="Instances" MaxHeight="330" ItemsSource="{Binding Items}" SelectedIndex="{Binding Index, Mode=TwoWay}"
+          <Button Grid.Row="1" Content="＋  导入已有服" Click="Import" Background="#385EDB" Foreground="White"/>
+          <ListBox Grid.Row="2" x:Name="Instances" ItemsSource="{Binding Items}" SelectedIndex="{Binding Index, Mode=TwoWay}"
                    Background="Transparent" Foreground="White">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="local:Card">
                 <StackPanel Margin="4,8" Spacing="6">
-                  <TextBlock Text="{Binding Name}" FontSize="16" Foreground="White"/>
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" FontSize="16" Foreground="White"/>
                   <TextBlock Text="{Binding Mode}" Foreground="#99C8FF" FontSize="12"/>
                 </StackPanel>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-        </StackPanel>
+        </Grid>
         <StackPanel Grid.Row="3" Spacing="14">
           <TextBlock Text="{Binding Connection}" TextWrapping="Wrap" Foreground="#8FF1D7"/>
           <Button Content="切换明暗主题" Click="SwitchTheme" Background="#263650" Foreground="White"/>
@@ -43,8 +43,8 @@
           IsVisible="{Binding !Importing}">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Spacing="6">
-          <TextBlock Text="{Binding Selected.Name}" FontSize="26" FontWeight="SemiBold"/>
-          <TextBlock Classes="caption" Text="{Binding Selected.State.Directory}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Selected.Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Selected.Name}" FontSize="26" FontWeight="SemiBold"/>
+          <TextBlock Classes="caption" Text="{Binding Selected.State.Directory}" ToolTip.Tip="{Binding Selected.State.Directory}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <TextBlock Grid.Column="1" Classes="caption" Text="v0.2   /   本机" VerticalAlignment="Center"/>
       </Grid>
@@ -60,7 +60,7 @@
               <TextBlock Text="{Binding Selected.Wrapper}" FontSize="18"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="5">
-              <TextBlock Classes="caption" Text="受管进程 / 游戏代次"/>
+              <TextBlock Classes="caption" Text="进程 / 启动次数"/>
               <TextBlock Text="{Binding Selected.Process}" FontSize="16"/>
             </StackPanel>
           </Grid>
@@ -85,7 +85,7 @@
             </ListBox.Styles>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="x:String">
-                <SelectableTextBlock Text="{Binding}" FontFamily="Consolas" Foreground="#D6E4FF" TextWrapping="Wrap" FontSize="13"/>
+                <SelectableTextBlock Text="{Binding}" FontFamily="Consolas" Foreground="#D6E4FF" TextWrapping="Wrap" FontSize="14" LineHeight="21"/>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -96,7 +96,7 @@
                  PlaceholderText="输入游戏服或 MCDR 命令，按 Enter 发送，↑ ↓ 查看历史"/>
         <Button Grid.Column="1" Content="发送" Command="{Binding SendCommand}" CommandParameter="Console" IsEnabled="{Binding Selected.Active}"/>
       </Grid>
-      <TextBlock Grid.Row="4" Text="{Binding Message}" TextWrapping="Wrap" Classes="caption"/>
+      <TextBlock Grid.Row="4" Text="{Binding Message}" ToolTip.Tip="{Binding Message}" TextTrimming="CharacterEllipsis" Classes="caption"/>
     </Grid>
     <ScrollViewer Grid.Column="1" IsVisible="{Binding Importing}">
       <StackPanel Margin="28" Spacing="14">
@@ -117,8 +117,8 @@
             <TextBox Text="{Binding Java}" PlaceholderText="直启 Java 解释器绝对路径，留空自动探测"/>
             <TextBox Text="{Binding Python}" PlaceholderText="MCDR Python 解释器绝对路径，支持 venv，留空自动探测"/>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-              <TextBox Text="{Binding Config}" PlaceholderText="MCDR 配置文件"/>
-              <TextBox Grid.Column="1" Text="{Binding Permission}" PlaceholderText="权限文件"/>
+              <StackPanel Spacing="5"><TextBlock Classes="caption" Text="MCDR 配置文件"/><TextBox Text="{Binding Config}" PlaceholderText="config.yml"/></StackPanel>
+              <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="caption" Text="MCDR 权限文件"/><TextBox Text="{Binding Permission}" PlaceholderText="permission.yml"/></StackPanel>
             </Grid>
             <CheckBox Content="直启使用 GBK 编码（默认 UTF-8）" IsChecked="{Binding Gbk}"/>
             <TextBlock Text="扫描会运行所选解释器的版本命令，请仅指定可信程序。MCDR 内层的 Java 和编码由原配置决定。" Classes="caption" TextWrapping="Wrap"/>

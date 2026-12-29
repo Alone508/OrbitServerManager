@@ -68,6 +68,25 @@ public sealed class LocalServerTests : IDisposable
         Assert.Equal(Signal.Spawned, wrapper.Parse("[MCDR] [12:00:00] [MainThread/INFO]: 服务端正在以 PID 100 运行中"));
     }
 
+    [Theory]
+    [InlineData("[19:24:54] [Server thread/INFO]: Done (4.745s)! For help, type \"help\"", true)]
+    [InlineData("[19:24:35 INFO]: Done (20.263s)! For help, type \"help\"", true)]
+    [InlineData("[Server] [19:25:37 INFO]: Done (17.402s)! For help, type \"help\"", true)]
+    [InlineData("[Server] [19:25:37 INFO]: <Player> Done (1s)!", false)]
+    [InlineData("[19:25:37 INFO]: [Plugin] Done (1s)!", false)]
+    public void ReadinessMatchesOnlyServerOutput(string line, bool expected) =>
+        Assert.Equal(expected, new GamePlans().Ready(line));
+
+    [Fact]
+    public void DetectsWindowsPortReservedBeforeListen()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var socket = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork);
+        socket.ExclusiveAddressUse = true;
+        socket.Client.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        Assert.True(platform.PortBusy(((System.Net.IPEndPoint)socket.Client.LocalEndPoint!).Port));
+    }
+
     private async Task RunTool(string file, string folder, params string[] args)
     {
         var start = new ProcessStartInfo(file) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true };
@@ -115,11 +134,20 @@ public sealed class LocalServerTests : IDisposable
         var original = managed ? File.ReadAllText(config) : "";
         // Generated fixture only. No Minecraft software or existing world is used.
         File.WriteAllText(Path.Combine(folder, "eula.txt"), "eula=true");
-        File.WriteAllText(Path.Combine(folder, "server.properties"), "server-port=48217");
+        // A fixed high port can be reserved by Windows even without a visible listener.
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        File.WriteAllText(Path.Combine(folder, "server.properties"), $"server-port={port}");
         File.WriteAllText(Path.Combine(folder, "Fixture.java"), """
             import java.io.*;
             public class Fixture {
                 public static void main(String[] args) throws Exception {
+                    if (new File("bootstrap-failure").exists()) {
+                        System.out.println("[12:00:00] [Server thread/WARN]: **** FAILED TO BIND TO PORT!");
+                        return;
+                    }
                     System.out.println("[12:00:00] [Server thread/INFO]: Done (1.01s)! For help, type \"help\"");
                     BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
                     String s;
@@ -214,6 +242,9 @@ public sealed class LocalServerTests : IDisposable
             Assert.Null((await Send("Shutdown")).Error);
             await Wait(x => x.Pid == null && x.Game == "Off");
             if (managed) Assert.Equal(original, File.ReadAllText(config));
+            File.WriteAllText(Path.Combine(folder, "bootstrap-failure"), "");
+            Assert.Null((await Send("Start")).Error);
+            await Wait(x => x.Pid == null && x.Game == "Failed");
             await api.WaitForExitCleanupAsync();
             var restored = await Node();
             var again = await restored.HandleAsync(new("Preview", Import: new(root, Python: python)), Token);
@@ -221,7 +252,7 @@ public sealed class LocalServerTests : IDisposable
             Assert.Contains("已注册目录", again.Preview);
             Assert.Null((await restored.HandleAsync(new("Import", RequestId: Guid.NewGuid(), Text: again.Ticket), Token)).Error);
             Assert.Single((await restored.ReadAsync(Token)).Instances);
-            File.WriteAllText(Path.Combine(folder, "server.properties"), "server-port=48218");
+            File.WriteAllText(Path.Combine(folder, "server.properties"), $"server-port={(port == 65535 ? port - 1 : port + 1)}");
             Assert.Contains("配置已变更", (await restored.HandleAsync(new("Start", id, Guid.NewGuid()), Token)).Error);
             if (managed)
             {

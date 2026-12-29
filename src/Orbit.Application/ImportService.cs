@@ -83,7 +83,7 @@ public sealed class ImportService(IWrapperPlans wrapper, IRuntimeProbe probe, IL
         if (!File.Exists(eula) || LocalPath.Read(eula).Split('\n').Select(x => x.Trim())
             .LastOrDefault(x => x.StartsWith("eula=")) != "eula=true")
             return "请自行阅读并确认 Minecraft EULA，Orbit 不会代为同意";
-        if (platform.PortBusy(profile.Port)) return "端口正在使用，无法确认现有进程归属";
+        if (platform.PortBusy(profile.Port)) return "端口被占用或不可绑定，请检查现有进程和端口设置";
         return null;
     }
 }
