@@ -21,7 +21,10 @@
         <TextBlock Grid.Row="1" Text="SERVER MANAGER" Foreground="#A1B3DA" LetterSpacing="2" FontSize="11" Margin="4,8,0,38"/>
         <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*" RowSpacing="10">
           <TextBlock Text="本地实例" Foreground="#A1B3DA" Margin="4,0,0,6"/>
-          <Button Grid.Row="1" Content="＋  导入已有服务器" Click="Import" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#385EDB" Foreground="White"/>
+          <StackPanel Grid.Row="1" Spacing="6">
+            <Button Content="＋  新建与下载" Click="OpenSetup" IsEnabled="{Binding Ready}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#385EDB" Foreground="White"/>
+            <Button Content="导入已有服务器" Click="Import" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+          </StackPanel>
           <ListBox Grid.Row="2" x:Name="Instances" ItemsSource="{Binding Items}" SelectedIndex="{Binding Index, Mode=TwoWay}"
                    Background="Transparent" Foreground="White">
             <ListBox.Styles>
@@ -56,7 +59,10 @@
           <TextBlock Text="{Binding Selected.Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Selected.Name}" FontSize="26" FontWeight="SemiBold"/>
           <TextBlock Classes="caption" Text="{Binding Selected.State.Directory}" ToolTip.Tip="{Binding Selected.State.Directory}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <TextBlock Grid.Column="1" Classes="caption" Text="v0.2.3   /   本机" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
+          <Button Content="MCDR 管理" IsVisible="{Binding Selected.Managed}" IsEnabled="{Binding Ready}" Click="OpenMcdr"/>
+          <TextBlock Classes="caption" Text="v0.3   /   本机" VerticalAlignment="Center"/>
+        </StackPanel>
       </Grid>
       <Border Grid.Row="1" Classes="panel">
         <StackPanel Spacing="9">

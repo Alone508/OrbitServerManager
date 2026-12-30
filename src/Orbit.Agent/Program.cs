@@ -8,6 +8,7 @@ using Orbit.Infrastructure;
 using Orbit.MCDR;
 using Orbit.Minecraft;
 using Orbit.Platform;
+using Orbit.Providers;
 using Serilog;
 
 var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -28,8 +29,11 @@ builder.Services.AddSerilog(config => config.WriteTo.File(Path.Combine(home, "ag
     fileSizeLimitBytes: 4 * 1024 * 1024, rollOnFileSizeLimit: true));
 var platform = new LocalPlatform();
 var plans = new WrapperPlans();
+using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+var installer = new InstallService(new OfficialDownloads(http, Path.Combine(home, "cache")), platform, platform,
+    new McdrTools(home), home);
 var api = new LocalApi(new ImportService(plans, platform, platform), new GamePlans(), plans,
-    new ServerRegistry(Path.Combine(home, "agent.db")), platform, home);
+    new ServerRegistry(Path.Combine(home, "agent.db")), platform, home, installer);
 await api.InitializeAsync(CancellationToken.None);
 builder.Services.AddHostedService(sp => new PipeWorker(isolated ? SessionGateway.SessionPipe : Protocol.PipeName,
     api, sp.GetRequiredService<ILogger<PipeWorker>>()));

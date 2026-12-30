@@ -28,6 +28,19 @@ public partial class MainWindow : Window
         if (ConsoleLines.ItemCount > 0) ConsoleLines.ScrollIntoView(ConsoleLines.ItemCount - 1);
     }
 
+    private async void OpenSetup(object? sender, RoutedEventArgs e)
+    {
+        Model.ResetPlan();
+        await new SetupWindow { DataContext = Model }.ShowDialog(this);
+    }
+
+    private async void OpenMcdr(object? sender, RoutedEventArgs e)
+    {
+        Model.ResetEditor();
+        await new McdrWindow { DataContext = Model }.ShowDialog(this);
+        Model.ResetEditor();
+    }
+
     private void Import(object? sender, RoutedEventArgs e) => Model.Importing = true;
     private void Back(object? sender, RoutedEventArgs e) => Model.Importing = false;
 

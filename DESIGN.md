@@ -1,6 +1,6 @@
 # Orbit Server Manager 设计方案
 
-本文是开发基线，描述计划能力。当前已实现 v0.2 本地进程管理，后续能力、平台、性能和兼容范围仍需实测。开发约定见 [AGENTS.md](AGENTS.md)。
+本文是开发基线，描述计划能力。当前已实现 v0.3 本机创建、下载与进程管理，后续能力、平台、性能和兼容范围仍需实测。开发约定见 [AGENTS.md](AGENTS.md)。
 
 ## 1. 产品范围与决策
 
@@ -244,6 +244,14 @@ P0 覆盖首个完整可用版本，按下列里程碑逐步交付。MCDR 从架
 - 两个固定模拟实例使用同步状态转换。直启和 MCDR 监督器分别验证操作，游戏启动或重启递增代次。模拟崩溃仅改变内层状态。单节点串行写入，最近 1024 个操作请求按 ID 在进程内去重。真实进程探测、持久化去重和分实例并行调度留待后续阶段。
 - Windows 原型仅在 `%LOCALAPPDATA%\Orbit\Simulation` 写入用户级锁、Serilog 日志和独立的 `simulation-v1.db`。SQLite 保存模拟快照，重启恢复模拟状态。正式实例库将独立迁移，不能将模拟记录当作真实进程。下载源项目仅保留模块边界。
 - 本地运行包中的 Desktop 在首次连接超时后尝试启动同目录下的 `Agent/Orbit.Agent.exe`。源码调试可分别启动两端，详见 [README](README.md)。
+
+### v0.3 本机安装与管理
+
+- Desktop 通过 Client 和 v2 管道请求 Plan，Agent 组合 InstallService、OfficialDownloads 和 McdrTools。预览票据仅驻留内存，最多保留 8 份。Create 按请求 ID 去重，确认时消费票据，支持 Progress 和 Cancel，任务超时 30 分钟。
+- Vanilla 使用 Mojang 元数据和 SHA-1，Paper 使用 Fill v3 和 SHA-256，Fabric 使用 Meta v2 启动器（无上游摘要），后两者预取原版服务端。Temurin 使用 Adoptium Windows x64 JRE ZIP 和 SHA-256。自定义 JAR 在预览和复制时校验。支持已校验文件缓存和下载重试，尚无限速、断点续传或离线版本目录。
+- 新目录在同级暂存，生成 orbit.json、启动参数、本机端口与已确认的协议文件，移动到目标后注册 SQLite。文件提交和数据库写入不是同一事务，若注册失败应核对已落盘目录并手动导入。不会自动启动。仅下载 Java 不注册实例。
+- MCDR 通过独立 venv 初始化空目录，使用 exec 列表与 UTF-8。写回通过 PreviewEdit 和 ApplyEdit，按实例互斥，核对原文件摘要，单文件备份到节点 backups，校验失败时回滚。不能通过编辑切换游戏目录。运行时控制仍经 MCDR 标准输入。
+- Windows 隔离实测覆盖 1.21.1 Vanilla、Fabric Loader 0.20.1、Paper 133、Temurin 21、Python 3.11 和 MCDR 2.15.7。验证真实启停与存档、Paper 中文回显、配置恢复、本地样例插件加载和开关、官方 PIM 下载预览。未验证联网玩家加入、第三方插件实际执行、Linux 安装和长时负载。
 
 ### v0.2 实现边界
 

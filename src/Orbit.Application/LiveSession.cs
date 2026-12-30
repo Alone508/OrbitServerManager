@@ -36,6 +36,23 @@ public sealed class LiveSession(ServerProfile profile, bool interrupted, string 
         finally { gate.Release(); }
     }
 
+    public async Task EditAsync(ServerProfile expected, Change change, IMcdrTools tools, CancellationToken token)
+    {
+        await gate.WaitAsync(token);
+        try
+        {
+            if (child != null || game == "Unknown" || !Managed || Profile != expected)
+                throw new InvalidOperationException("请关闭整个实例并重新预览");
+            if (imports.Inspect(Profile.Options).Fingerprint != Profile.Fingerprint)
+                throw new InvalidOperationException("MCDR 配置已在外部更改，请重新导入确认");
+            var next = await tools.ApplyAsync(Profile, change, imports,
+                p => registry.SaveAsync(p, false, CancellationToken.None), token);
+            lock (sync) Profile = next;
+        }
+        finally { gate.Release(); }
+        changed();
+    }
+
     private async Task CheckTransitionAsync(long attempt, int pid)
     {
         await Task.Delay(TimeSpan.FromSeconds(60));

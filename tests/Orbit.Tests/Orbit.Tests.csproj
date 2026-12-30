@@ -9,6 +9,7 @@
     <ProjectReference Include="../../src/Orbit.Contracts/Orbit.Contracts.csproj" />
     <ProjectReference Include="../../src/Orbit.Core/Orbit.Core.csproj" />
     <ProjectReference Include="../../src/Orbit.Application/Orbit.Application.csproj" />
+    <ProjectReference Include="../../src/Orbit.Providers/Orbit.Providers.csproj" />
     <ProjectReference Include="../../src/Orbit.Platform/Orbit.Platform.csproj" />
     <ProjectReference Include="../../src/Orbit.Minecraft/Orbit.Minecraft.csproj" />
     <ProjectReference Include="../../src/Orbit.MCDR/Orbit.MCDR.csproj" />

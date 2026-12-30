@@ -4,7 +4,12 @@ using System.Text.Json;
 namespace Orbit.Contracts;
 
 public record Request(string Operation, string InstanceId = "", Guid RequestId = default, int Version = Protocol.Version,
-    ImportForm? Import = null, string? Text = null, long Cursor = 0);
+    ImportForm? Import = null, string? Text = null, long Cursor = 0,
+    CreateForm? Create = null, EditForm? Edit = null, bool Confirmed = false, bool AcceptEula = false);
+public record CreateForm(string Root, string Engine, string Version = "1.21.1", string Build = "", string Jar = "",
+    int Port = 25565, int Memory = 1024, string Java = "", int DownloadJava = 0,
+    string Python = "", string Mcdr = "", string Handler = "vanilla_handler", string Jvm = "");
+public record EditForm(string Action, string Path, string Content = "", string? Original = null);
 public record ImportForm(string Root, string Jar = "", string Java = "", string Python = "",
     string Config = "config.yml", string Permission = "permission.yml", string Encoding = "utf-8");
 public record LogEntry(long Sequence, string Source, string Text);

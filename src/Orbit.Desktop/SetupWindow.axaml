@@ -1,0 +1,66 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Orbit.Desktop" x:Class="Orbit.Desktop.SetupWindow" x:DataType="local:Dashboard"
+        Title="Orbit  /  新建与下载" Width="760" Height="740" MinWidth="580" MinHeight="480"
+        Background="{DynamicResource WorkspaceBrush}" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="*,Auto" Margin="22" RowSpacing="14">
+    <ScrollViewer>
+      <StackPanel Spacing="12" Margin="0,0,12,0" IsEnabled="{Binding !Installing}">
+        <TextBlock Text="新建与下载" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock Text="本机节点   /   创建新目录，保留已有文件。自定义核心只支持可信的可执行 JAR。" Classes="caption" TextWrapping="Wrap"/>
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="190,*,*" ColumnSpacing="10">
+              <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding EngineIndex, Mode=TwoWay}">
+                <ComboBoxItem Content="Vanilla"/>
+                <ComboBoxItem Content="Paper"/>
+                <ComboBoxItem Content="Fabric"/>
+                <ComboBoxItem Content="自定义 JAR"/>
+                <ComboBoxItem Content="仅下载 Java"/>
+              </ComboBox>
+              <TextBox Grid.Column="1" IsVisible="{Binding OnlineCore}" Text="{Binding GameVersion}" PlaceholderText="游戏版本"/>
+              <TextBox Grid.Column="2" IsVisible="{Binding ChooseBuild}" Text="{Binding BuildNumber}" PlaceholderText="构建 / Loader（可选）"/>
+              <TextBox Grid.Column="1" Grid.ColumnSpan="2" IsVisible="{Binding CustomCore}" Text="{Binding CustomJar}" PlaceholderText="本地 JAR 绝对路径"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding Target}" PlaceholderText="尚不存在的新目录绝对路径"/>
+              <Button Grid.Column="1" Content="选择父目录…" Click="ChooseFolder"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding !OnlyJava}">
+              <StackPanel Spacing="4"><TextBlock Text="端口 · 仅监听本机"/><TextBox Text="{Binding ServerPort}"/></StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="最大堆内存 · MiB"/><TextBox Text="{Binding Heap}"/></StackPanel>
+            </Grid>
+            <TextBox IsVisible="{Binding !OnlyJava}" Text="{Binding ExtraJvm}" PlaceholderText="额外 JVM 参数（可选，如 -Xms512M -XX:+UseG1GC）"/>
+          </StackPanel>
+        </Border>
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Java 运行环境" FontWeight="SemiBold"/>
+            <CheckBox Content="随实例下载 Temurin JRE · Windows x64" IsVisible="{Binding !OnlyJava}" IsChecked="{Binding IncludeJava}"/>
+            <TextBox IsVisible="{Binding !UseDownload}" Text="{Binding NewJava}" PlaceholderText="java.exe 绝对路径，留空自动探测"/>
+            <TextBox IsVisible="{Binding UseDownload}" Text="{Binding JavaMajor}" PlaceholderText="Java 主版本，如 21。官方核心留空按游戏版本选择"/>
+            <CheckBox Content="用 MCDReforged 托管 · 安装至独立 venv" IsVisible="{Binding !OnlyJava}" IsChecked="{Binding UseMcdr}"/>
+            <StackPanel IsVisible="{Binding ShowMcdr}" Spacing="8">
+              <TextBox Text="{Binding BasePython}" PlaceholderText="可信的 Python 绝对路径，例如 D:\Python311\python.exe"/>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <TextBox Text="{Binding McdrVersion}" PlaceholderText="MCDR 精确版本"/>
+                <TextBox Grid.Column="1" Text="{Binding HandlerName}" PlaceholderText="handler"/>
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <SelectableTextBlock Text="{Binding PlanText}" TextWrapping="Wrap"/>
+        <CheckBox IsVisible="{Binding !OnlyJava}" IsChecked="{Binding Eula}" Content="我已阅读并同意 Minecraft EULA（https://www.minecraft.net/eula）"/>
+        <CheckBox Content="我信任所选来源与解释器，并已核对上方安装计划" IsChecked="{Binding Approved}" IsEnabled="{Binding Planned}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <StackPanel Grid.Row="1" Spacing="8">
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding Installing}"/>
+      <TextBlock Text="{Binding InstallStatus}" TextWrapping="Wrap" MaxHeight="86" ToolTip.Tip="{Binding InstallStatus}"/>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="解析并预览" Command="{Binding PlanCommand}" IsEnabled="{Binding !Installing}"/>
+        <Button Content="确认安装" Background="#385EDB" Foreground="White" Command="{Binding InstallCommand}" IsEnabled="{Binding Approved}"/>
+        <Button Content="取消任务" IsVisible="{Binding Installing}" Command="{Binding AbortCommand}"/>
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>

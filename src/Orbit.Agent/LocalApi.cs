@@ -12,8 +12,8 @@ public interface ILocalApi
     Task<Response> HandleAsync(Request request, CancellationToken token);
 }
 
-public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPlans wrapper,
-    IServerRegistry registry, ILocalPlatform platform, string home) : ILocalApi
+public sealed partial class LocalApi(ImportService imports, IGamePlans game, IWrapperPlans wrapper,
+    IServerRegistry registry, ILocalPlatform platform, string home, InstallService? installer = null) : ILocalApi
 {
     private readonly ConcurrentDictionary<string, LiveSession> sessions = new();
     private readonly Dictionary<string, ServerProfile> previews = [];
@@ -69,7 +69,7 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
 
     public Task<Response> HandleAsync(Request request, CancellationToken token)
     {
-        if (request.Operation is "Logs" or "Preview") return RunAsync(request, token);
+        if (request.Operation is "Logs" or "Preview" or "Plan" or "InspectMcdr" or "PreviewEdit" or "Progress" or "Cancel") return RunAsync(request, token);
         if (request.RequestId == Guid.Empty) return Task.FromResult(new Response(0, [], "缺少请求 ID"));
         lock (requests)
         {
@@ -92,6 +92,8 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
     {
         try
         {
+            if (r.Operation is "Plan" or "Create" or "Progress" or "Cancel" or "InspectMcdr" or "PreviewEdit" or "ApplyEdit")
+                return await ProvisionAsync(r, token);
             if (r.Operation == "Preview" && r.Import is { } form)
             {
                 var (profile, text) = await imports.PreviewAsync(new(form.Root, form.Jar, form.Java, form.Python,
@@ -102,7 +104,8 @@ public sealed class LocalApi(ImportService imports, IGamePlans game, IWrapperPla
                 {
                     if (existing.State.Pid != null || existing.State.Game == "Unknown")
                         throw new InvalidOperationException("此实例正在运行或需要核验，不能重新导入");
-                    profile = profile with { Id = existing.Profile.Id };
+                    profile = profile with { Id = existing.Profile.Id,
+                        Options = profile.Options with { Jvm = existing.Profile.Options.Jvm } };
                     text = "已注册目录：确认后将更新此实例的启动设置，不移动文件。\n" + text;
                 }
                 var ticket = Guid.NewGuid().ToString("N");

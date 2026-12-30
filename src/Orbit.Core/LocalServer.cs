@@ -1,7 +1,7 @@
 namespace Orbit.Core;
 
 public record ImportOptions(string Root, string Jar = "", string Java = "", string Python = "",
-    string Config = "config.yml", string Permission = "permission.yml", string Encoding = "utf-8");
+    string Config = "config.yml", string Permission = "permission.yml", string Encoding = "utf-8", string Jvm = "");
 
 public record ServerProfile(string Id, ImportOptions Options, string GameDirectory, Mode Mode,
     string Entry, string Handler, string Fingerprint, bool BasicConsole, int Port)

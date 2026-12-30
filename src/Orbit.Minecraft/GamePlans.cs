@@ -8,6 +8,7 @@ public sealed class GamePlans : IGamePlans
 {
     public Launch Direct(ServerProfile profile) =>
         new(profile.Options.Java, profile.GameDirectory, [
+            .. (profile.Options.Jvm ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries),
             $"-Dfile.encoding={profile.Options.Encoding}",
             $"-Dstdout.encoding={profile.Options.Encoding}",
             $"-Dstderr.encoding={profile.Options.Encoding}",

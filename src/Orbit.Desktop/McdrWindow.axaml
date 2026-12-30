@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Orbit.Desktop" x:Class="Orbit.Desktop.McdrWindow" x:DataType="local:Dashboard"
+        Title="Orbit  /  MCDR 管理" Width="820" Height="750" MinWidth="630" MinHeight="480"
+        Background="{DynamicResource WorkspaceBrush}" WindowStartupLocation="CenterOwner">
+  <ScrollViewer>
+    <StackPanel Margin="22" Spacing="12" IsEnabled="{Binding !Editing}">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="MCDR 配置与插件" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Selected.Name}" Classes="caption"/>
+      </Grid>
+      <TextBlock Text="运行时可查看文件。修改前请关闭整个实例。磁盘清单不代表加载成功，运行状态可在控制台用 !!MCDR plugin list 或 !!MCDR plugin info 插件ID 核对。" TextWrapping="Wrap"/>
+      <Border Classes="panel">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding EditPath}" PlaceholderText="相对路径，如 config.yml、permission.yml、config/插件/config.json"/>
+            <Button Grid.Column="1" Content="读取文件" Command="{Binding ManageCommand}" CommandParameter="Read"/>
+            <Button Grid.Column="2" Content="插件清单" Command="{Binding ManageCommand}" CommandParameter="List"/>
+          </Grid>
+          <TextBox Text="{Binding EditorText}" AcceptsReturn="True" Height="210" FontFamily="Consolas"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                   PlaceholderText="读取配置后编辑，或查看插件目录和版本。"/>
+          <WrapPanel>
+            <Button Content="预览保存" Command="{Binding ManageCommand}" CommandParameter="Save" Margin="0,0,8,4"/>
+            <Button Content="预览启用 / 禁用" Command="{Binding ManageCommand}" CommandParameter="Toggle" Margin="0,0,8,4"/>
+            <Button Content="预览移除插件" Command="{Binding ManageCommand}" CommandParameter="Remove" Margin="0,0,8,4"/>
+            <Button Content="预览恢复上个版本" Command="{Binding ManageCommand}" CommandParameter="Restore" Margin="0,0,8,4"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Text="安装或更新插件" FontWeight="SemiBold"/>
+          <TextBlock Text="先点插件清单。新装时相对路径留空，更新时填已有路径。PIM 下载单个插件，依赖需单独核对。" Classes="caption" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding PluginSource}" PlaceholderText="官方插件 ID 或本机插件文件绝对路径"/>
+            <Button Grid.Column="1" Content="PIM 预览" Command="{Binding ManageCommand}" CommandParameter="Catalogue"/>
+            <Button Grid.Column="2" Content="本地预览" Command="{Binding ManageCommand}" CommandParameter="Install"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Border Classes="panel" IsVisible="{Binding Selected.Active}">
+        <StackPanel Spacing="8">
+          <TextBlock Text="运行时管理 · 下发后在主控制台核对执行结果"/>
+          <TextBox Text="{Binding PluginKey}" PlaceholderText="插件 ID（加载使用文件名）"/>
+          <WrapPanel>
+            <Button Content="已加载列表" Command="{Binding PluginCommand}" CommandParameter="list" Margin="0,0,6,4"/>
+            <Button Content="详情" Command="{Binding PluginCommand}" CommandParameter="info" Margin="0,0,6,4"/>
+            <Button Content="加载" Command="{Binding PluginCommand}" CommandParameter="load" Margin="0,0,6,4"/>
+            <Button Content="重载" Command="{Binding PluginCommand}" CommandParameter="reload" Margin="0,0,6,4"/>
+            <Button Content="卸载" Command="{Binding PluginCommand}" CommandParameter="unload" Margin="0,0,6,4"/>
+            <Button Content="依赖试算" Command="{Binding PluginCommand}" CommandParameter="install" Margin="0,0,6,4"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+      <SelectableTextBlock Text="{Binding EditStatus}" TextWrapping="Wrap"/>
+      <CheckBox Content="已核对变更、依赖和可信来源。插件可执行代码，配置可能改变启动命令。" IsEnabled="{Binding EditReady}" IsChecked="{Binding TrustChange}"/>
+      <Button Content="应用变更" Command="{Binding ManageCommand}" CommandParameter="Apply" IsEnabled="{Binding TrustChange}" Background="#385EDB" Foreground="White"/>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

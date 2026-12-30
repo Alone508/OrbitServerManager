@@ -23,6 +23,35 @@ public class DesktopTests
         AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
 
     [Fact]
+    public async Task SetupAndManagementWindowsRenderAtMinimumSize()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(DesktopTests));
+        await session.Dispatch(() =>
+        {
+            using var model = new Dashboard();
+            model.Items.Add(new(new("test", "Managed", "Mcdr", "Off", "Off", 0)));
+            model.Index = 0;
+            foreach (var window in new Window[] { new SetupWindow(), new McdrWindow() })
+            {
+                window.DataContext = model;
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                window.Show();
+                try
+                {
+                    window.UpdateLayout();
+                    Assert.Contains(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible);
+                    model.EngineIndex = 4;
+                    Assert.True(model.OnlyJava);
+                    model.EngineIndex = 1;
+                    Assert.Equal("bukkit_handler", model.HandlerName);
+                }
+                finally { window.Close(); }
+            }
+        }, default);
+    }
+
+    [Fact]
     public async Task DashboardSwitchesBetweenDirectAndManagedControls()
     {
         using var session = HeadlessUnitTestSession.StartNew(typeof(DesktopTests));
